@@ -69,13 +69,15 @@ export type AccountProfile = {
   schoolId: string | null;
   schoolName: string | null;
   schoolSlug: string | null;
+  schoolCurriculum: string | null;
 };
 
 /** The signed-in person as the app sees them, or null without an account. */
 export async function accountProfile(db: Db, userId: string): Promise<AccountProfile | null> {
   const [row] = await rows<AccountProfile>(db, sql`
     select u.id, u.email, u.name, u.platform_role as "platformRole",
-           m.role, m.id as "membershipId", s.id as "schoolId", s.name as "schoolName", s.slug as "schoolSlug"
+           m.role, m.id as "membershipId", s.id as "schoolId", s.name as "schoolName", s.slug as "schoolSlug",
+           s.curriculum as "schoolCurriculum"
       from users u
       left join (memberships m join schools s on s.id = m.school_id and s.status = 'active')
              on m.user_id = u.id and m.status = 'active'

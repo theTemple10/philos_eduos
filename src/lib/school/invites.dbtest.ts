@@ -116,6 +116,7 @@ test("platform: the first school admin is invited, signs in and runs the school"
   const profile = await accountProfile(db, head.id);
   assert.equal(profile?.role, "school_admin");
   assert.equal(profile?.schoolSlug, "hilltop");
+  assert.equal(profile?.schoolCurriculum, "cambridge");
   assert.equal((await listSchools(db)).find((x) => x.id === school.id)?.admins, 1);
   assert.equal((await listInvites(db, school.id, PLATFORM_INVITABLE))[0].status, "used");
 });

@@ -8,6 +8,7 @@ import StudentDashboard from "./dashboards/StudentDashboard";
 import ParentDashboard from "./dashboards/ParentDashboard";
 import StaffDashboard from "./dashboards/StaffDashboard";
 import RegistrarDashboard from "./dashboards/RegistrarDashboard";
+import BursarDashboard from "./dashboards/BursarDashboard";
 
 export default function DashboardRouter() {
   const { user, isLoading, isAuthenticated, error, refetch, signOut } = useAuth();
@@ -55,8 +56,7 @@ export default function DashboardRouter() {
 
   if (!user) return null;
 
-  // School roles have their own dashboards. The bursar shares the staff
-  // dashboard until theirs arrives (M2 step 5).
+  // School roles have their own dashboards.
   switch (user.role) {
     case "school_admin":
       return <SchoolAdminDashboard />;
@@ -69,6 +69,7 @@ export default function DashboardRouter() {
     case "registrar":
       return <RegistrarDashboard />;
     case "bursar":
+      return <BursarDashboard />;
     case "staff":
       return <StaffDashboard />;
   }

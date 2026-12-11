@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { serverError } from "@/lib/api/reply";
 import { isValidPaystackSignature } from "@/lib/payments/rules";
-import {
-  PaystackUnavailableError,
-  confirmPayment,
-  findPaymentByReference,
-} from "@/lib/payments/settle";
+import { paystack } from "@/lib/payments/paystack";
+import { confirmPayment } from "@/lib/school/payments";
 
 /**
  * Paystack webhook (issue #17).
@@ -12,16 +11,16 @@ import {
  * Configure in Paystack → Settings → API Keys & Webhooks:
  *   Webhook URL: https://<site>/api/payments/webhook
  *
- * Paystack signs each event with `x-paystack-signature`: the HMAC SHA-512 of
- * the raw body, keyed with our secret key. Anything without a valid
- * signature is rejected.
+ * There is no user session here: the caller is trusted only through
+ * `x-paystack-signature`, the HMAC SHA-512 of the raw body keyed with our
+ * secret key. Anything without a valid signature is rejected.
  *
- * We only use the event to learn *which* reference changed. The amount and
+ * We only use the event to learn *which* reference changed. Amount and
  * status are re-read from Paystack's verify endpoint inside confirmPayment,
- * the same path the parent's return from checkout uses, so the two can
- * race safely.
+ * the same path the parent's return from checkout uses, so the two can race
+ * safely and the money is applied once.
  *
- * Response codes: 401 for a bad signature; 200 once the event is handled or
+ * Response codes: 401 bad signature; 200 once the event is handled or
  * deliberately ignored; 503 if Paystack can't be reached, so Paystack
  * retries later.
  */
@@ -33,8 +32,7 @@ export async function POST(request: Request) {
   }
 
   const rawBody = await request.text();
-  const signature = request.headers.get("x-paystack-signature");
-  if (!isValidPaystackSignature(rawBody, signature, secretKey)) {
+  if (!isValidPaystackSignature(rawBody, request.headers.get("x-paystack-signature"), secretKey)) {
     return NextResponse.json({ error: "Invalid signature." }, { status: 401 });
   }
 
@@ -47,27 +45,20 @@ export async function POST(request: Request) {
 
   // Only successful charges settle anything. Other events are acknowledged
   // so Paystack doesn't keep retrying them.
-  if (event.event !== "charge.success") {
-    return NextResponse.json({ received: true });
-  }
+  if (event.event !== "charge.success") return NextResponse.json({ received: true });
 
   const reference = typeof event.data?.reference === "string" ? event.data.reference : "";
-  const payment = reference ? await findPaymentByReference(reference) : null;
-  if (!payment) {
-    // Not one of ours (e.g. another integration on the same Paystack account).
-    console.warn("Paystack webhook: unknown reference", reference);
-    return NextResponse.json({ received: true });
-  }
+  if (!reference) return NextResponse.json({ received: true });
 
   try {
-    const outcome = await confirmPayment(payment);
-    return NextResponse.json({ received: true, outcome });
-  } catch (err) {
-    if (err instanceof PaystackUnavailableError) {
-      console.error("Paystack webhook: verify unavailable", err.message);
-      return NextResponse.json({ error: "Try again later." }, { status: 503 });
+    const result = await confirmPayment(db, reference, paystack());
+    if (!result.ok) return NextResponse.json({ error: "Try again later." }, { status: result.status });
+    if (result.data === "unknown") {
+      // Not one of ours (e.g. another integration on the same Paystack account).
+      console.warn("Paystack webhook: unknown reference", reference);
     }
-    console.error("Paystack webhook failed", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return NextResponse.json({ received: true, outcome: result.data });
+  } catch (err) {
+    return serverError("POST /api/payments/webhook", err);
   }
 }

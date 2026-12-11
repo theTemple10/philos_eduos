@@ -8,11 +8,15 @@
  * - children / self: only terms whose results are released for the student's class.
  * Writing (`scores:write`) is per class sheet: school scope, or a teacher who
  * teaches that subject to that class. A released class-term is frozen.
+ *
+ * Marks changed after a class-term was released once (and then withdrawn)
+ * are audited with their old and new values: "scores.changed_after_release".
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { Scope } from "../auth/permissions.ts";
 import { checkMark, subjectResult, termLabel, type SubjectResult } from "./assessment.ts";
 import { asBody, fail, Invalid, notFound, ok, readUuid, rows, run, type Actor, type Db, type Result } from "./common.ts";
+import { auditLog } from "../db/v2/schema.ts";
 import { FROZEN, isReleased, releasedSql } from "./results.ts";
 import { studentReach } from "./students.ts";
 import { schemeForSession, termInSchool } from "./terms.ts";
@@ -223,6 +227,40 @@ export function saveScores(db: Db, actor: Actor, scope: Scope, input: unknown): 
     });
 
     await db.transaction(async (tx) => {
+      // Parents may already have seen these marks: record what changes.
+      const target = `${key.classId}:${key.termId}`;
+      const [{ wasReleased }] = await rows<{ wasReleased: boolean }>(
+        tx,
+        sql`select exists (select 1 from audit_log where school_id = ${actor.schoolId}
+                            and action = 'results.released' and target_id = ${target}) as "wasReleased"`,
+      );
+      if (wasReleased) {
+        const before = await rows<{ studentId: string; component: string; score: number }>(
+          tx,
+          sql`select student_id as "studentId", component, score from scores
+               where subject_id = ${key.subjectId} and term_id = ${key.termId}
+                 and student_id in (${sql.join([...new Set(entries.map((e) => e.studentId))].map((x) => sql`${x}`), sql`, `)})`,
+        );
+        const old = new Map(before.map((b) => [`${b.studentId}:${b.component}`, b.score]));
+        const who = new Map(sheet.data.students.map((st) => [st.studentId, st]));
+        const changes = entries
+          .map((e) => ({ ...e, from: old.get(`${e.studentId}:${e.component}`) ?? null }))
+          .filter((e) => e.from !== e.score)
+          .map((e) => ({
+            student: who.get(e.studentId)?.name, admissionNo: who.get(e.studentId)?.admissionNo,
+            component: e.component, from: e.from, to: e.score,
+          }));
+        if (changes.length > 0) {
+          await tx.insert(auditLog).values({
+            schoolId: actor.schoolId, actorId: actor.userId, actorEmail: actor.email ?? null,
+            action: "scores.changed_after_release", targetType: "class_term", targetId: target,
+            details: {
+              className: sheet.data.className, subject: sheet.data.subjectName, term: sheet.data.termLabel,
+              changed: changes.length, changes: changes.slice(0, 200),
+            },
+          });
+        }
+      }
       for (const e of entries) {
         if (e.score === null) {
           await tx.execute(sql`delete from scores where student_id = ${e.studentId} and subject_id = ${key.subjectId}

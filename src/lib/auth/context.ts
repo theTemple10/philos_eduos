@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 import { isSchoolRole, scopeFor, type Permission, type SchoolRole, type Scope } from "./permissions";
-import { CONTEXT_SQL, classScopeQuery, studentScopeQuery, type ScopeQuery } from "./scope-sql";
+import { CONTEXT_SQL, classScopeQuery, studentScopeQuery, type ScopeActor, type ScopeQuery } from "./scope-sql";
 
 /**
  * Server-side access checks for the v2 schema (M2, docs/m2-plan.md §4).
- * Not used by any route yet; routes move over in later M2 PRs.
+ * Routes move over to these in M2 step 2b, a group at a time.
  *
  * Rules:
  * - School and role always come from the session's ACTIVE membership,
@@ -109,6 +109,28 @@ export async function requirePermission(
   const scope = scopeFor(result.ctx.role, permission);
   if (!scope) return forbidden();
   return { ok: true, ctx: result.ctx, scope };
+}
+
+/**
+ * Like `requirePermission`, for reads several roles need for different
+ * reasons (e.g. the teacher list: staff, classes or assignments managers).
+ * Grants the first permission the caller holds, in the order given.
+ */
+export async function requireAnyPermission(
+  permissions: Permission[],
+): Promise<{ ok: true; ctx: SchoolContext; scope: Scope } | Denied> {
+  const result = await requireSchoolContext();
+  if (!result.ok) return result;
+  for (const permission of permissions) {
+    const scope = scopeFor(result.ctx.role, permission);
+    if (scope) return { ok: true, ctx: result.ctx, scope };
+  }
+  return forbidden();
+}
+
+/** The caller as the school data layer (src/lib/school) takes it. */
+export function actorOf(ctx: SchoolContext): ScopeActor & { email: string } {
+  return { schoolId: ctx.schoolId, userId: ctx.userId, membershipId: ctx.membershipId, email: ctx.email };
 }
 
 type Granted = { ctx: SchoolContext; scope: Scope };

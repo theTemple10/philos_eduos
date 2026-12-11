@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { tenants } from "@/lib/db/schema";
-import { requireSuperAdmin } from "@/lib/api/auth";
+import { requirePlatformAdmin } from "@/lib/auth/context";
+import { serverError } from "@/lib/api/reply";
+import { listSchools } from "@/lib/school/schools";
 
+/** Every school on the platform, for the super-admin. (v1 called schools "tenants".) */
 export async function GET() {
   try {
-    const result = await requireSuperAdmin();
-    if (!result.ok) return result.response;
-    const rows = await db.select().from(tenants);
-    return NextResponse.json(rows);
+    const auth = await requirePlatformAdmin();
+    if (!auth.ok) return auth.response;
+    return NextResponse.json(await listSchools(db));
   } catch (err) {
-    console.error("GET /api/tenants", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("GET /api/tenants", err);
   }
 }

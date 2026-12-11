@@ -20,6 +20,7 @@ import {
   MessageSquare,
   ListTodo,
   KeyRound,
+  ScrollText,
 } from "lucide-react";
 import StaffSection from "@/components/school-admin/StaffSection";
 import TeachingSection from "@/components/school-admin/TeachingSection";
@@ -31,6 +32,7 @@ import StudentsSection from "@/components/school-admin/StudentsSection";
 import PromotionSection from "@/components/school-admin/PromotionSection";
 import ParentsSection from "@/components/school-admin/ParentsSection";
 import InvitesSection from "@/components/school-admin/InvitesSection";
+import AuditSection from "@/components/school-admin/AuditSection";
 import StudentLoginsSection from "@/components/school-admin/StudentLoginsSection";
 import { type ClassRow, type StudentRow } from "@/components/school-admin/kit";
 import DashboardShell from "./DashboardShell";
@@ -59,6 +61,7 @@ const SECTIONS = [
   { id: "announcements", label: "Announcements", icon: Megaphone },
   { id: "messages", label: "Messages", icon: MessageSquare },
   { id: "tasks", label: "Tasks", icon: ListTodo },
+  { id: "audit", label: "Audit log", icon: ScrollText },
   { id: "settings", label: "School Settings", icon: SettingsIcon },
 ] as const;
 
@@ -101,6 +104,7 @@ export default function SchoolAdminDashboard() {
       {activeSection === "announcements" && <AnnouncementsSection post="school-or-class" canDeleteAny />}
       {activeSection === "messages" && <MessagesSection />}
       {activeSection === "tasks" && <TasksSection manage />}
+      {activeSection === "audit" && <AuditSection />}
       {activeSection === "settings" && <SettingsSection school={school} />}
     </DashboardShell>
   );

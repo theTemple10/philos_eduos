@@ -19,8 +19,16 @@ function safeReturnPath(next: string | null, origin: string): string {
   }
 }
 
+/**
+ * Back to the page they signed in from, with the reason: the school's own
+ * page (?school=), the join page (?invite=), or /auth.
+ */
 function authErrorRedirect(requestUrl: URL, error: string) {
-  const url = new URL("/auth", requestUrl);
+  const school = requestUrl.searchParams.get("school");
+  const page = school && /^[a-z0-9-]{2,48}$/.test(school)
+    ? `/s/${school}`
+    : requestUrl.searchParams.get("invite") ? "/join" : "/auth";
+  const url = new URL(page, requestUrl.origin);
   url.searchParams.set("error", error);
   return NextResponse.redirect(url);
 }

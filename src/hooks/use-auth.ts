@@ -4,12 +4,20 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '@/lib/api/client';
 import { createClient } from '@/lib/supabase/client';
 
-type User = {
+/** The signed-in person, from GET /api/users (src/lib/auth/sign-in.ts, AccountProfile). */
+export type User = {
   id: string;
+  email: string;
   name: string | null;
-  email: string | null;
+  /** "super_admin" for the platform administrator. */
+  platformRole: string | null;
+  /** The active school role (school_admin, registrar, bursar, teacher, staff, parent, student), or null. */
   role: string | null;
-  tenantId: string | null;
+  membershipId: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  schoolSlug: string | null;
+  schoolCurriculum: string | null;
 };
 
 export function useAuth() {

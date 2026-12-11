@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { apiPost, apiPatch, apiDelete } from "@/lib/api/client";
+import { apiPost, apiDelete } from "@/lib/api/client";
 import { PAYMENT_ACTIONS } from "@/lib/payments/actions";
 import { useAuth } from "@/hooks/use-auth";
 import { useStudents } from "@/hooks/use-students";
@@ -7,7 +7,8 @@ import { useTeachers } from "@/hooks/use-teachers";
 import { useClasses } from "@/hooks/use-classes";
 import { useAnnouncements } from "@/hooks/use-announcements";
 import { useInvoices, useFeeSchedules } from "@/hooks/use-payments";
-import { useTenantUsers, useInvites, useTenants } from "@/hooks/use-users";
+import { useInvites } from "@/hooks/use-invites";
+import { InviteCodePanel, type NewInvite } from "@/components/auth/InviteCodePanel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,6 @@ import { Switch } from "@/components/ui/switch";
 import {
   LogOut,
   LayoutDashboard,
-  Users,
   BookOpen,
   GraduationCap,
   Settings as SettingsIcon,
@@ -28,8 +28,6 @@ import {
   UserPlus,
   Wallet,
   Megaphone,
-  Copy,
-  CheckCircle2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -40,7 +38,6 @@ const SECTIONS = [
   { id: "students", label: "Students", icon: GraduationCap },
   { id: "teachers", label: "Teachers", icon: BookOpen },
   { id: "classes", label: "Classes", icon: School },
-  { id: "members", label: "Members & Roles", icon: Users },
   { id: "invites", label: "Invites", icon: UserPlus },
   { id: "fees", label: "Fees & Invoices", icon: Wallet },
   { id: "announcements", label: "Announcements", icon: Megaphone },
@@ -102,8 +99,12 @@ function curriculumLabel(curriculum?: string): string {
 
 function roleBadgeClass(role?: string): string {
   switch (role) {
+    case "school_admin":
     case "admin":
       return "bg-blue-50 text-blue-700 border border-blue-100";
+    case "registrar":
+    case "bursar":
+      return "bg-amber-50 text-amber-700 border border-amber-100";
     case "teacher":
       return "bg-green-50 text-green-700 border border-green-100";
     case "student":
@@ -173,16 +174,11 @@ function targetBadgeClass(target: string): string {
   }
 }
 
-function inviteStatus(invite: any): "used" | "expired" | "pending" {
-  if (invite.usedAt !== undefined && invite.usedAt !== null) return "used";
-  if (invite.expiresAt < Date.now()) return "expired";
-  return "pending";
-}
-
 export default function SchoolAdminDashboard() {
   const { user, signOut } = useAuth();
-  const { data: tenants } = useTenants();
-  const tenant = tenants?.[0] ?? null;
+  const tenant = user?.schoolName
+    ? { name: user.schoolName, curriculum: user.schoolCurriculum ?? undefined, domain: `/s/${user.schoolSlug}`, createdAt: 0 }
+    : null;
   const router = useRouter();
   const [activeSection, setActiveSection] = useState("overview");
 
@@ -267,9 +263,8 @@ export default function SchoolAdminDashboard() {
         <div className="p-8 max-w-[1400px]">
           {activeSection === "overview" && <OverviewSection tenant={tenant} />}
           {activeSection === "students" && <StudentsSection />}
-          {activeSection === "teachers" && <TeachersSection />}
+          {activeSection === "teachers" && <TeachersSection onInvite={() => setActiveSection("invites")} />}
           {activeSection === "classes" && <ClassesSection />}
-          {activeSection === "members" && <MembersSection />}
           {activeSection === "invites" && <InvitesSection />}
           {activeSection === "fees" && <FeesSection />}
           {activeSection === "announcements" && <AnnouncementsSection />}
@@ -326,7 +321,7 @@ function OverviewSection({ tenant }: { tenant: any }) {
           <div className="flex justify-between"><span className="text-slate-500 font-medium">Name</span><span className="font-bold text-slate-800">{tenant?.name ?? "\u2014"}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 font-medium">Curriculum</span><span className="font-bold text-slate-800">{curriculumLabel(tenant?.curriculum)}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 font-medium">Created</span><span className="font-bold text-slate-800">{tenant ? formatTs(tenant.createdAt) : "\u2014"}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Domain</span><span className="font-bold text-slate-800">{tenant?.domain ?? "\u2014"}</span></div>
+          <div className="flex justify-between"><span className="text-slate-500 font-medium">Sign-in page</span><span className="font-bold text-slate-800">{tenant?.domain ?? "\u2014"}</span></div>
         </CardContent>
       </Card>
     </div>
@@ -415,69 +410,16 @@ function StudentsSection() {
   );
 }
 
-function TeachersSection() {
+function TeachersSection({ onInvite }: { onInvite: () => void }) {
   const { data: teachers, isLoading: teachersLoading, refetch: refetchTeachers } = useTeachers();
-  const { data: users } = useTenantUsers();
-  const { data: classes } = useClasses();
-  const [showForm, setShowForm] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [subject, setSubject] = useState("");
-  const [department, setDepartment] = useState("");
-  const [selectedClasses, setSelectedClasses] = useState<Set<string>>(new Set());
-  const [hireDate, setHireDate] = useState(todayIso());
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const linkedUserIds = new Set((teachers ?? []).map((t: any) => t.userId));
-  const candidates = (users ?? []).filter((u: any) => (u.role === "teacher" || !u.role) && !linkedUserIds.has(u.id));
-  const toggleClass = (id: string) => { setSelectedClasses((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); };
-
-  const handleAdd = async () => {
-    if (!userId || !name.trim() || selectedClasses.size === 0) { setError("Pick a user, enter their name and assign at least one class."); return; }
-    setSubmitting(true); setError(null);
-    try {
-      await apiPost("/api/teachers", { userId, name: name.trim(), subject: subject.trim() || undefined, classes: [...selectedClasses], department: department.trim() || undefined, hireDate });
-      toast.success("Teacher added"); setUserId(null); setName(""); setSubject(""); setDepartment(""); setSelectedClasses(new Set()); setHireDate(todayIso()); setShowForm(false); refetchTeachers();
-    } catch (err) { const msg = err instanceof Error ? err.message : "Couldn\u2019t add that teacher."; setError(msg); toast.error(msg); } finally { setSubmitting(false); }
-  };
   const handleDelete = async (id: string) => { try { await apiDelete("/api/teachers", { id }); toast.success("Teacher removed"); refetchTeachers(); } catch (err) { toast.error(err instanceof Error ? err.message : "Failed to delete teacher"); } };
 
   return (
     <div>
       <div className="flex items-center justify-between mb-8">
         <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Teachers</h1><p className="text-slate-500 font-medium">Manage teaching staff and their class assignments.</p></div>
-        <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={() => setShowForm((v) => !v)}><Plus className="w-4 h-4" /> Add Teacher</Button>
+        <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={onInvite}><UserPlus className="w-4 h-4" /> Invite a Teacher</Button>
       </div>
-      {showForm && (
-        <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 mb-6">
-          <CardContent className="p-6">
-            <h3 className="text-base font-bold text-slate-800 mb-4">Add New Teacher</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">User Account</label>
-                <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={userId ?? ""} onChange={(e) => setUserId(e.target.value)}>
-                  <option value="" disabled>Select a user\u2026</option>
-                  {candidates.map((u: any) => <option key={u.id} value={u.id}>{u.name || u.email || u.id}</option>)}
-                </select>
-                {candidates.length === 0 && <p className="text-xs text-slate-500 font-medium mt-1">No teacher-role users available.</p>}
-              </div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Name</label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Dr. Sarah Miller" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Subject (optional)</label><Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Mathematics" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Department (optional)</label><Input value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="e.g. Sciences" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Hire Date</label><Input type="date" value={hireDate} onChange={(e) => setHireDate(e.target.value)} className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Classes</label>
-                <div className="p-3 border border-slate-200 rounded-xl bg-slate-50/50 max-h-40 overflow-y-auto space-y-2">
-                  {(classes ?? []).length === 0 && <p className="text-sm text-slate-500 font-medium">No classes yet.</p>}
-                  {(classes ?? []).map((cls: any) => <label key={cls.id} className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer"><input type="checkbox" checked={selectedClasses.has(cls.id)} onChange={() => toggleClass(cls.id)} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />{cls.name} - {cls.gradeLevel}</label>)}
-                </div>
-              </div>
-            </div>
-            {error && <p className="text-sm text-red-600 font-medium mt-3">{error}</p>}
-            <Button onClick={handleAdd} disabled={submitting} className="mt-4 bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md">
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Add Teacher
-            </Button>
-          </CardContent>
-        </Card>
-      )}
       {teachersLoading && <div className="animate-pulse text-slate-500 font-medium">Loading teachers\u2026</div>}
       <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100">
         <div className="overflow-x-auto">
@@ -501,7 +443,7 @@ function TeachersSection() {
                   <td className="p-4 pr-6 text-right"><Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={() => handleDelete(teacher.id)}><Trash2 className="w-4 h-4" /></Button></td>
                 </tr>
               ))}
-              {(teachers ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No teachers yet. Add your first teacher to get started.</td></tr>}
+              {(teachers ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No teachers yet. Invite your first teacher to get started.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -596,142 +538,83 @@ function ClassesSection() {
   );
 }
 
-function MembersSection() {
-  const { user } = useAuth();
-  const { data: members, isLoading: membersLoading } = useTenantUsers();
-  const [error, setError] = useState<string | null>(null);
-
-  const handleRoleChange = async (userId: string, role: string) => {
-    setError(null);
-    try { await apiPatch("/api/users", { userId, role }); toast.success("Role updated"); }
-    catch (err) { const msg = err instanceof Error ? err.message : "Couldn\u2019t update that role."; setError(msg); toast.error(msg); }
-  };
-
-  return (
-    <div>
-      <div className="mb-8"><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Members & Roles</h1><p className="text-slate-500 font-medium">Manage who belongs to your school and what each member can do.</p></div>
-      {error && <p className="text-sm text-red-600 font-medium mb-4">{error}</p>}
-      {membersLoading && <div className="animate-pulse text-slate-500 font-medium">Loading members\u2026</div>}
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/50">
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pl-6">Member</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Email</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Role</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6">Change Role</th>
-            </tr></thead>
-            <tbody>
-              {(members ?? []).filter((m: any) => m.role !== "super_admin").map((member: any) => (
-                <tr key={member.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                  <td className="p-4 pl-6"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[11px] font-bold border border-slate-200">{(member.name || "?").split(" ").map((n: string) => n[0]).join("").slice(0, 2)}</div><span className="text-sm font-semibold text-slate-800">{member.name || "Unnamed user"}{member.id === user?.id && <span className="ml-2 text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded-full uppercase tracking-wider">You</span>}</span></div></td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{member.email || "\u2014"}</td>
-                  <td className="p-4"><span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${roleBadgeClass(member.role)}`}>{member.role ?? "unassigned"}</span></td>
-                  <td className="p-4 pr-6">
-                    {member.id === user?.id ? <span className="text-xs text-slate-400 font-medium">Your own role can't be changed here.</span> : (
-                      <select className="p-2 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500 text-sm font-medium text-slate-700" value={member.role ?? ""} onChange={(e) => handleRoleChange(member.id, e.target.value)}>
-                        <option value="" disabled>Unassigned</option>
-                        <option value="admin">Admin</option><option value="teacher">Teacher</option><option value="student">Student</option><option value="parent">Parent</option><option value="staff">Staff</option>
-                      </select>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {(members ?? []).length === 0 && <tr><td colSpan={4} className="p-6 text-center text-sm text-slate-500 font-medium">No members yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </div>
-  );
-}
+const INVITE_ROLE_LABELS: Record<string, string> = {
+  school_admin: "School admin",
+  registrar: "Registrar",
+  bursar: "Bursar",
+  teacher: "Teacher",
+  staff: "Staff",
+  parent: "Parent",
+};
 
 function InvitesSection() {
   const { data: invites, isLoading: invitesLoading, refetch: refetchInvites } = useInvites();
-  const { data: classes } = useClasses();
+  const { data: students } = useStudents();
   const [showForm, setShowForm] = useState(false);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"teacher" | "student" | "parent" | "staff">("teacher");
-  const [inviteName, setInviteName] = useState("");
-  const [classId, setClassId] = useState<string | null>(null);
-  const [studentId, setStudentId] = useState("");
-  const [subject, setSubject] = useState("");
-  const [department, setDepartment] = useState("");
+  const [role, setRole] = useState("teacher");
+  const [children, setChildren] = useState<Set<string>>(new Set());
+  const [childFilter, setChildFilter] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastInvite, setLastInvite] = useState<{ code: string; email: string; role: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [lastInvite, setLastInvite] = useState<NewInvite | null>(null);
 
-  const handleCopy = async (code: string) => { try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch {} };
+  const studentLabel = (s: any) => `${s.firstName} ${s.lastName}${s.className ? ` · ${s.className}` : ""} (${s.admissionNo})`;
+  const filtered = (students ?? []).filter((s: any) => studentLabel(s).toLowerCase().includes(childFilter.trim().toLowerCase()));
+  const toggleChild = (id: string) => setChildren((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
-  const handleCreate = async () => {
-    if (!email.trim().includes("@")) { setError("Enter a valid email address."); return; }
-    const profile: any = {};
-    if (role === "student") {
-      if (!inviteName.trim() || !classId || !studentId.trim()) { setError("Student invites need a name, class and student ID."); return; }
-      profile.name = inviteName.trim(); profile.classId = classId; profile.studentId = studentId.trim();
-    } else if (role === "teacher") {
-      if (!inviteName.trim()) { setError("Teacher invites need a name."); return; }
-      profile.name = inviteName.trim(); if (subject.trim()) profile.subject = subject.trim(); if (department.trim()) profile.department = department.trim();
-    }
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (role === "parent" && children.size === 0) { setError("Pick the parent's child or children."); return; }
     setSubmitting(true); setError(null);
     try {
-      const res = await apiPost("/api/users", { action: "createInvite", email: email.trim(), role, profile }) as Record<string, any>;
-      setLastInvite({ code: res.code, email: email.trim(), role }); setEmail(""); setInviteName(""); setStudentId(""); setSubject(""); setDepartment(""); setClassId(null); setShowForm(false);
+      const res = await apiPost<NewInvite>("/api/invites", { email: email.trim(), role, studentIds: role === "parent" ? [...children] : undefined });
+      setLastInvite(res); setEmail(""); setChildren(new Set()); setChildFilter(""); setShowForm(false);
       toast.success("Invite created"); refetchInvites();
     } catch (err) { const msg = err instanceof Error ? err.message : "Couldn't create invite."; setError(msg); toast.error(msg); } finally { setSubmitting(false); }
   };
 
   const handleRevoke = async (inviteId: string) => {
-    try { await apiDelete("/api/users", { id: inviteId }); toast.success("Invite revoked"); refetchInvites(); }
-    catch (err) { toast.error(err instanceof Error ? err.message : "Failed to revoke invite"); }
+    try { await apiDelete("/api/invites", { id: inviteId }); toast.success("Invite withdrawn"); refetchInvites(); }
+    catch (err) { toast.error(err instanceof Error ? err.message : "Failed to withdraw invite"); }
   };
 
   return (
     <div>
       <div className="flex items-center justify-between mb-8">
-        <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Invites</h1><p className="text-slate-500 font-medium">Invite people to join your school. Codes expire after 7 days.</p></div>
+        <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Invites</h1><p className="text-slate-500 font-medium">Staff and parents join your school by invite. Codes work once and expire after 7 days.</p></div>
         <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={() => setShowForm((v) => !v)}><Plus className="w-4 h-4" /> Create Invite</Button>
       </div>
-      {lastInvite && (
-        <div className="mb-6 p-4 rounded-xl bg-green-50/60 border border-green-100 flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-2 text-sm font-semibold text-green-800"><CheckCircle2 className="w-4 h-4 text-green-600" /> Invite created for {lastInvite.email} ({lastInvite.role})</div>
-          <div className="flex items-center gap-2">
-            <code className="text-sm font-bold text-slate-800 bg-white border border-green-200 rounded-lg px-3 py-1.5 font-mono">{lastInvite.code}</code>
-            <Button variant="outline" size="sm" className="border-green-200 text-green-700 hover:bg-green-50 font-semibold rounded-xl" onClick={() => handleCopy(lastInvite.code)}><Copy className="w-3.5 h-3.5" /> {copied ? "Copied!" : "Copy"}</Button>
-          </div>
-        </div>
-      )}
+      {lastInvite && <div className="mb-6"><InviteCodePanel invite={lastInvite} onDone={() => setLastInvite(null)} /></div>}
       {showForm && (
         <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 mb-6">
           <CardContent className="p-6">
             <h3 className="text-base font-bold text-slate-800 mb-4">Create New Invite</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Email</label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="person@example.com" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Role</label>
-                <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={role} onChange={(e) => setRole(e.target.value as any)}>
-                  <option value="teacher">Teacher</option><option value="student">Student</option><option value="parent">Parent</option><option value="staff">Staff</option>
-                </select>
-              </div>
-              {(role === "student" || role === "teacher") && <div><label className="text-sm font-bold text-slate-700 block mb-2">Name</label><Input value={inviteName} onChange={(e) => setInviteName(e.target.value)} placeholder={role === "student" ? "e.g. Ada Obi" : "e.g. Dr. Sarah Miller"} className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>}
-              {role === "student" && (<>
-                <div><label className="text-sm font-bold text-slate-700 block mb-2">Class</label>
-                  <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={classId ?? ""} onChange={(e) => setClassId(e.target.value)}>
-                    <option value="" disabled>Select a class\u2026</option>
-                    {(classes ?? []).map((cls: any) => <option key={cls.id} value={cls.id}>{cls.name} - {cls.gradeLevel}</option>)}
+            <form onSubmit={handleCreate}>
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block"><span className="text-sm font-bold text-slate-700 block mb-2">Email</span><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="person@example.com" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></label>
+                <label className="block"><span className="text-sm font-bold text-slate-700 block mb-2">Role</span>
+                  <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={role} onChange={(e) => setRole(e.target.value)}>
+                    {Object.entries(INVITE_ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
-                </div>
-                <div><label className="text-sm font-bold text-slate-700 block mb-2">Student ID</label><Input value={studentId} onChange={(e) => setStudentId(e.target.value)} placeholder="e.g. STU-2026-002" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              </>)}
-              {role === "teacher" && (<>
-                <div><label className="text-sm font-bold text-slate-700 block mb-2">Subject (optional)</label><Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Mathematics" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-                <div><label className="text-sm font-bold text-slate-700 block mb-2">Department (optional)</label><Input value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="e.g. Sciences" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              </>)}
-            </div>
-            {error && <p className="text-sm text-red-600 font-medium mt-3">{error}</p>}
-            <Button onClick={handleCreate} disabled={submitting} className="mt-4 bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md">
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />} Create Invite
-            </Button>
+                </label>
+                {role === "parent" && (
+                  <div className="md:col-span-2">
+                    <span className="text-sm font-bold text-slate-700 block mb-2">Their children ({children.size} selected)</span>
+                    <Input value={childFilter} onChange={(e) => setChildFilter(e.target.value)} placeholder="Search by name, class or admission number" className="mb-2 border-slate-200/60 bg-slate-50/50" />
+                    <div className="p-3 border border-slate-200 rounded-xl bg-slate-50/50 max-h-48 overflow-y-auto space-y-2">
+                      {filtered.length === 0 && <p className="text-sm text-slate-500 font-medium">No matching students.</p>}
+                      {filtered.map((s: any) => <label key={s.id} className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer"><input type="checkbox" checked={children.has(s.id)} onChange={() => toggleChild(s.id)} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />{studentLabel(s)}</label>)}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {role === "school_admin" && <p className="text-xs text-amber-700 font-medium mt-3">A school admin can do everything you can, including inviting and removing staff.</p>}
+              {error && <p role="alert" className="text-sm text-red-600 font-medium mt-3">{error}</p>}
+              <Button type="submit" disabled={submitting} className="mt-4 bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md">
+                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />} Create Invite
+              </Button>
+            </form>
           </CardContent>
         </Card>
       )}
@@ -742,28 +625,25 @@ function InvitesSection() {
             <thead><tr className="border-b border-slate-100 bg-slate-50/50">
               <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pl-6">Email</th>
               <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Role</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Code</th>
               <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Status</th>
+              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Invited by</th>
               <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Expires</th>
               <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6 text-right">Actions</th>
             </tr></thead>
             <tbody>
-              {(invites ?? []).map((invite: any) => {
-                const status = inviteStatus(invite);
-                return (
-                  <tr key={invite.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                    <td className="p-4 pl-6 text-sm font-semibold text-slate-800">{invite.email}</td>
-                    <td className="p-4"><span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${roleBadgeClass(invite.role)}`}>{invite.role}</span></td>
-                    <td className="p-4 text-sm text-slate-500 font-medium font-mono">{invite.code}</td>
-                    <td className="p-4"><span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${inviteStatusBadgeClass(status)}`}>{status}</span></td>
-                    <td className="p-4 text-sm text-slate-500 font-medium">{formatTs(invite.expiresAt)}</td>
-                    <td className="p-4 pr-6 text-right">
-                      {status !== "used" && <Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={() => handleRevoke(invite.id)}><Trash2 className="w-4 h-4" /></Button>}
-                    </td>
-                  </tr>
-                );
-              })}
-              {(invites ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No invites yet.</td></tr>}
+              {(invites ?? []).map((invite) => (
+                <tr key={invite.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
+                  <td className="p-4 pl-6"><p className="text-sm font-semibold text-slate-800">{invite.email}</p>{invite.students.length > 0 && <p className="text-xs text-slate-500">Parent of {invite.students.map((s) => s.name).join(", ")}</p>}</td>
+                  <td className="p-4"><span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${roleBadgeClass(invite.role)}`}>{INVITE_ROLE_LABELS[invite.role] ?? invite.role}</span></td>
+                  <td className="p-4"><span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${inviteStatusBadgeClass(invite.status)}`}>{invite.status === "used" ? "joined" : invite.status}</span></td>
+                  <td className="p-4 text-sm text-slate-500 font-medium">{invite.invitedBy ?? "\u2014"}</td>
+                  <td className="p-4 text-sm text-slate-500 font-medium">{invite.status === "used" ? "\u2014" : formatDate(invite.expiresAt)}</td>
+                  <td className="p-4 pr-6 text-right">
+                    {invite.status !== "used" && <Button variant="ghost" size="icon" aria-label={`Withdraw invite for ${invite.email}`} className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={() => handleRevoke(invite.id)}><Trash2 className="w-4 h-4" /></Button>}
+                  </td>
+                </tr>
+              ))}
+              {(invites ?? []).length === 0 && !invitesLoading && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No invites yet.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -992,7 +872,7 @@ function SettingsSection({ tenant }: { tenant: any }) {
         <CardContent className="space-y-3 text-sm">
           <div className="flex justify-between"><span className="text-slate-500 font-medium">Name</span><span className="font-bold text-slate-800">{tenant?.name ?? "\u2014"}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 font-medium">Curriculum</span><span className="font-bold text-slate-800">{curriculumLabel(tenant?.curriculum)}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Domain</span><span className="font-bold text-slate-800">{tenant?.domain ?? "\u2014"}</span></div>
+          <div className="flex justify-between"><span className="text-slate-500 font-medium">Sign-in page</span><span className="font-bold text-slate-800">{tenant?.domain ?? "\u2014"}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 font-medium">Created</span><span className="font-bold text-slate-800">{tenant ? formatTs(tenant.createdAt) : "\u2014"}</span></div>
           <p className="pt-3 text-sm text-slate-500 font-medium leading-relaxed">Editable school configuration (logo, domain, term dates) arrives with the settings milestone.</p>
         </CardContent>

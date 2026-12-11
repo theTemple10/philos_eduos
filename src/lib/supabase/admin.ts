@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { StudentAuth } from "@/lib/school/credentials";
 
 /**
  * Supabase client with the service-role key. **Server only**: it bypasses
@@ -35,4 +36,33 @@ export function createAdminClient(): SupabaseClient {
 export async function ensureAuthUser(email: string): Promise<void> {
   const { error } = await createAdminClient().auth.admin.createUser({ email, email_confirm: true });
   if (error && error.code !== "email_exists") throw error;
+}
+
+/**
+ * The Supabase Auth side of student logins (src/lib/school/credentials.ts):
+ * users with an undeliverable address and no password, so Supabase itself
+ * can't be used to guess a student's secret.
+ */
+export const studentAuth: StudentAuth = {
+  async createUser(email) {
+    const { data, error } = await createAdminClient().auth.admin.createUser({ email, email_confirm: true });
+    if (error || !data.user) throw error ?? new Error("Supabase returned no user.");
+    return data.user.id;
+  },
+  async deleteUser(id) {
+    const { error } = await createAdminClient().auth.admin.deleteUser(id);
+    if (error) throw error;
+  },
+};
+
+/**
+ * A one-time token for a student whose password or PIN the app has just
+ * checked. Generating it sends no email; the sign-in route exchanges it for
+ * a session straight away (verifyOtp, type "magiclink").
+ */
+export async function studentSessionToken(email: string): Promise<string> {
+  const { data, error } = await createAdminClient().auth.admin.generateLink({ type: "magiclink", email });
+  const token = data?.properties?.hashed_token;
+  if (error || !token) throw error ?? new Error("Supabase returned no sign-in token.");
+  return token;
 }

@@ -304,8 +304,10 @@ export const students = pgTable(
 );
 
 /**
- * Sign-in policy for a student's login (#28). The secret itself lives in
- * Supabase Auth, never here.
+ * A student's password or PIN and its lockout state (#28). Only a hash is
+ * kept, here rather than in Supabase Auth: the student's Supabase user has
+ * no password at all, so the lockout below can't be sidestepped by signing
+ * in to Supabase directly (src/lib/school/credentials.ts).
  */
 export const studentCredentials = pgTable(
   "student_credentials",
@@ -314,6 +316,8 @@ export const studentCredentials = pgTable(
       .primaryKey()
       .references(() => students.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
+    /** scrypt hash of the password or PIN (src/lib/auth/secret.ts). Never the secret itself. */
+    secretHash: text("secret_hash").notNull(),
     mustChange: boolean("must_change").notNull().default(true),
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),

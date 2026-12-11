@@ -36,6 +36,13 @@
       "when": 1796980604660,
       "tag": "0004_class_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797012040274,
+      "tag": "0005_student_secret",
+      "breakpoints": true
     }
   ]
 }

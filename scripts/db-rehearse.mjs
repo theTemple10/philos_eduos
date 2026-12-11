@@ -104,7 +104,7 @@ try {
   // 4: idempotent
   drizzle(["migrate", "--config=drizzle.v2.config.ts"]);
   const [{ n: applied }] = await sql`select count(*)::int n from public.__migrations`;
-  ok(applied === 5, `re-running migrate is a no-op (${applied} migrations recorded)`);
+  ok(applied === 6, `re-running migrate is a no-op (${applied} migrations recorded)`);
 
   // 5: rules
   const u1 = randomUUID(), u2 = randomUUID();
@@ -145,6 +145,8 @@ try {
   const [stu] = await sql`insert into students (school_id, admission_no, first_name, last_name) values (${s.id}, 'GF/2026/001', 'Adaeze', 'Okafor') returning id`;
   await rejects("duplicate admission number in a school", (tx) => tx`insert into students (school_id, admission_no, first_name, last_name) values (${s.id}, 'gf/2026/001', 'B', 'C')`);
   await accepts("same admission number in another school", (tx) => tx`insert into students (school_id, admission_no, first_name, last_name) values (${s2.id}, 'GF/2026/001', 'B', 'C')`);
+  await rejects("student login without a secret hash", (tx) => tx`insert into student_credentials (student_id, kind) values (${stu.id}, 'pin')`);
+  await rejects("student login of an unknown kind", (tx) => tx`insert into student_credentials (student_id, kind, secret_hash) values (${stu.id}, 'fingerprint', 'scrypt$x')`);
   await sql`insert into enrollments (school_id, student_id, class_id, session_id) values (${s.id}, ${stu.id}, ${cls.id}, ${sess.id})`;
   await rejects("two classes for one student in one session", (tx) => tx`insert into enrollments (school_id, student_id, class_id, session_id) values (${s.id}, ${stu.id}, ${cls.id}, ${sess.id})`);
   await rejects("deleting a class that has enrolments", (tx) => tx`delete from classes where id = ${cls.id}`);

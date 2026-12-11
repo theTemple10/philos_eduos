@@ -22,6 +22,8 @@ export type SchoolContext = {
   schoolSlug: string;
   membershipId: string;
   role: SchoolRole;
+  /** A student who must replace the password or PIN they were issued before doing anything else. */
+  mustChangeSecret: boolean;
 };
 
 type Denied = { ok: false; response: NextResponse };
@@ -35,6 +37,9 @@ const forbidden = (message = "You don't have permission to do that."): Denied =>
   response: NextResponse.json({ error: message }, { status: 403 }),
 });
 
+/** Until a student replaces an issued secret, only changing it (PUT /api/credentials) is allowed. */
+const mustChangeFirst = () => forbidden("Choose your own password or PIN before you continue.");
+
 type ContextRow = {
   user_id: string;
   email: string;
@@ -44,6 +49,7 @@ type ContextRow = {
   school_id: string | null;
   school_slug: string | null;
   school_status: string | null;
+  must_change: boolean;
 };
 
 async function run(query: ScopeQuery | { text: string; params: string[] }) {
@@ -90,6 +96,7 @@ export async function requireSchoolContext(): Promise<{ ok: true; ctx: SchoolCon
       schoolSlug: row.school_slug ?? "",
       membershipId: row.membership_id,
       role: row.role,
+      mustChangeSecret: row.must_change,
     },
   };
 }
@@ -106,6 +113,7 @@ export async function requirePermission(
 ): Promise<{ ok: true; ctx: SchoolContext; scope: Scope } | Denied> {
   const result = await requireSchoolContext();
   if (!result.ok) return result;
+  if (result.ctx.mustChangeSecret) return mustChangeFirst();
   const scope = scopeFor(result.ctx.role, permission);
   if (!scope) return forbidden();
   return { ok: true, ctx: result.ctx, scope };
@@ -121,6 +129,7 @@ export async function requireAnyPermission(
 ): Promise<{ ok: true; ctx: SchoolContext; scope: Scope } | Denied> {
   const result = await requireSchoolContext();
   if (!result.ok) return result;
+  if (result.ctx.mustChangeSecret) return mustChangeFirst();
   for (const permission of permissions) {
     const scope = scopeFor(result.ctx.role, permission);
     if (scope) return { ok: true, ctx: result.ctx, scope };

@@ -70,6 +70,10 @@ export type AccountProfile = {
   schoolName: string | null;
   schoolSlug: string | null;
   schoolCurriculum: string | null;
+  /** Students: "password" or "pin" once the school has issued one, else null. */
+  secretKind: "password" | "pin" | null;
+  /** Students: still holding the secret the school issued, which must be changed first. */
+  mustChangeSecret: boolean;
 };
 
 /** The signed-in person as the app sees them, or null without an account. */
@@ -77,10 +81,13 @@ export async function accountProfile(db: Db, userId: string): Promise<AccountPro
   const [row] = await rows<AccountProfile>(db, sql`
     select u.id, u.email, u.name, u.platform_role as "platformRole",
            m.role, m.id as "membershipId", s.id as "schoolId", s.name as "schoolName", s.slug as "schoolSlug",
-           s.curriculum as "schoolCurriculum"
+           s.curriculum as "schoolCurriculum",
+           cred.kind as "secretKind", coalesce(cred.must_change, false) as "mustChangeSecret"
       from users u
       left join (memberships m join schools s on s.id = m.school_id and s.status = 'active')
              on m.user_id = u.id and m.status = 'active'
+      left join lateral (select sc.kind, sc.must_change from students st join student_credentials sc on sc.student_id = st.id
+                          where st.user_id = u.id and st.school_id = s.id and m.role = 'student') cred on true
      where u.id = ${userId}`);
   return row ?? null;
 }

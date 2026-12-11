@@ -24,7 +24,10 @@ export type ScopeActor = {
 export const CONTEXT_SQL = `
   select u.id as user_id, u.email, u.platform_role,
          m.id as membership_id, m.role,
-         s.id as school_id, s.slug as school_slug, s.status as school_status
+         s.id as school_id, s.slug as school_slug, s.status as school_status,
+         -- A student still holding the password or PIN the school issued (M2 step 6).
+         coalesce((select sc.must_change from students st join student_credentials sc on sc.student_id = st.id
+                    where st.user_id = u.id and st.school_id = m.school_id and m.role = 'student'), false) as must_change
     from users u
     left join memberships m on m.user_id = u.id and m.status = 'active'
     left join schools s on s.id = m.school_id

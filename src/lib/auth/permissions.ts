@@ -41,7 +41,8 @@ export const PERMISSIONS = [
   "students:read",
   "students:manage", // admit, edit, enrol, withdraw
   "guardians:manage", // link parents to children, invite parents
-  "credentials:manage", // issue/reset student passwords and PINs, unlock
+  "credentials:manage", // issue and reset student passwords and PINs
+  "credentials:unlock", // unlock a student locked out by wrong guesses
   // Teaching and learning
   "attendance:read",
   "attendance:write",
@@ -85,6 +86,7 @@ export const ROLE_GRANTS: Record<SchoolRole, Grants> = {
     "students:manage": "school",
     "guardians:manage": "school",
     "credentials:manage": "school",
+    "credentials:unlock": "school",
     "attendance:read": "school",
     "announcements:read": "school",
     "announcements:write": "school",
@@ -114,6 +116,7 @@ export const ROLE_GRANTS: Record<SchoolRole, Grants> = {
     "comments:write": "assigned",
     "materials:read": "assigned",
     "materials:write": "assigned",
+    "credentials:unlock": "assigned", // their own classes' students
     "announcements:read": "school",
     "announcements:write": "assigned", // to their own classes
     "messages:send": "school",

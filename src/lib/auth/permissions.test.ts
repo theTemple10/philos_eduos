@@ -82,6 +82,13 @@ test("parents reach only their children, students only themselves, read-only", (
   }
 });
 
+test("a locked-out student can be unlocked by the admin, the registrar, or their own teachers", () => {
+  for (const role of SCHOOL_ROLES) {
+    const expected = role === "school_admin" || role === "registrar" ? "school" : role === "teacher" ? "assigned" : null;
+    assert.equal(scopeFor(role, "credentials:unlock"), expected, role);
+  }
+});
+
 test("only admin and registrar manage students, guardians and student logins", () => {
   for (const role of SCHOOL_ROLES) {
     for (const p of ["students:manage", "guardians:manage", "credentials:manage"] as const) {

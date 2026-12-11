@@ -6,7 +6,7 @@
  * guardians:manage, classes:manage (see src/lib/auth/permissions.ts).
  */
 import { useState } from "react";
-import { ArrowRightLeft, Bell, GraduationCap, LayoutDashboard, ListTodo, MessageSquare, School, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Bell, GraduationCap, KeyRound, LayoutDashboard, ListTodo, MessageSquare, School, UserPlus, Users } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { useInvites } from "@/hooks/use-invites";
 import { CardContent } from "@/components/ui/card";
@@ -16,6 +16,7 @@ import PromotionSection from "@/components/school-admin/PromotionSection";
 import ParentsSection from "@/components/school-admin/ParentsSection";
 import InvitesSection from "@/components/school-admin/InvitesSection";
 import ClassesSection from "@/components/school-admin/ClassesSection";
+import StudentLoginsSection from "@/components/school-admin/StudentLoginsSection";
 import { Panel, SectionHeader, type StudentRow } from "@/components/school-admin/kit";
 import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
 import MessagesSection from "@/components/comms/MessagesSection";
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "students", label: "Students", icon: GraduationCap },
   { id: "promotion", label: "Promotion", icon: ArrowRightLeft },
+  { id: "logins", label: "Student logins", icon: KeyRound },
   { id: "parents", label: "Parents", icon: Users },
   { id: "invites", label: "Parent invites", icon: UserPlus },
   { id: "classes", label: "Classes", icon: School },
@@ -41,6 +43,7 @@ export default function RegistrarDashboard() {
       {active === "overview" && <Overview go={setActive} />}
       {active === "students" && <StudentsSection onPromote={() => setActive("promotion")} />}
       {active === "promotion" && <PromotionSection />}
+      {active === "logins" && <StudentLoginsSection canIssue />}
       {active === "parents" && <ParentsSection onInvite={() => setActive("invites")} />}
       {active === "invites" && <InvitesSection roles={["parent"]} />}
       {active === "classes" && <ClassesSection />}

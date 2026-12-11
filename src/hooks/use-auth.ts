@@ -18,6 +18,10 @@ export type User = {
   schoolName: string | null;
   schoolSlug: string | null;
   schoolCurriculum: string | null;
+  /** Students: "password" or "pin" once the school has issued one. */
+  secretKind: "password" | "pin" | null;
+  /** Students who must replace the secret the school issued before anything else. */
+  mustChangeSecret: boolean;
 };
 
 export function useAuth() {

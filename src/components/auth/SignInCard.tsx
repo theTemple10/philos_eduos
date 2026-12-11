@@ -166,17 +166,7 @@ export function SignInCard({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50/50">
-      <nav className="bg-white/80 backdrop-blur-md border-b border-slate-100/50 px-6 py-4">
-        <div className="max-w-7xl mx-auto">
-          <Link href="/" aria-label="Philos EduOS home" className="inline-block">
-            <BrandLogo size="md" />
-          </Link>
-        </div>
-      </nav>
-
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-12 gap-6">
-        <Card className="w-full max-w-md border-slate-200/60 shadow-2xl shadow-slate-200/50 bg-white/90 backdrop-blur-xl">
+    <SignInFrame footer={footer}>
           {!step ? (
             <>
               <CardHeader className="text-center pt-8 pb-4">
@@ -301,7 +291,25 @@ export function SignInCard({
               </form>
             </>
           )}
+    </SignInFrame>
+  );
+}
 
+/** The page around a sign-in card: the brand bar, the card, and links under it. */
+export function SignInFrame({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50/50">
+      <nav className="bg-white/80 backdrop-blur-md border-b border-slate-100/50 px-6 py-4">
+        <div className="max-w-7xl mx-auto">
+          <Link href="/" aria-label="Philos EduOS home" className="inline-block">
+            <BrandLogo size="md" />
+          </Link>
+        </div>
+      </nav>
+
+      <div className="flex-1 flex flex-col items-center justify-center px-4 py-12 gap-6">
+        <Card className="w-full max-w-md border-slate-200/60 shadow-2xl shadow-slate-200/50 bg-white/90 backdrop-blur-xl">
+          {children}
           <div className="py-4 px-6 text-[11px] font-semibold tracking-wide uppercase text-center text-slate-400 bg-slate-50/50 border-t border-slate-100 rounded-b-lg">
             Secure Access Powered by Philos EduOS
           </div>

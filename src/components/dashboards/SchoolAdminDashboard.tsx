@@ -1,23 +1,12 @@
 import { useState } from "react";
-import { apiPost, apiDelete } from "@/lib/api/client";
 import { useAuth } from "@/hooks/use-auth";
-import { useStudents } from "@/hooks/use-students";
-import { useTeachers } from "@/hooks/use-teachers";
-import { useClasses } from "@/hooks/use-classes";
-import { useAnnouncements } from "@/hooks/use-announcements";
-import { useInvoices } from "@/hooks/use-payments";
+import { useApi } from "@/hooks/use-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import {
   LayoutDashboard,
   BookOpen,
   GraduationCap,
   Settings as SettingsIcon,
-  Plus,
-  Trash2,
-  Loader2,
   School,
   UserPlus,
   Wallet,
@@ -28,8 +17,9 @@ import {
   ClipboardCheck,
   ArrowRightLeft,
   HeartHandshake,
+  MessageSquare,
+  ListTodo,
 } from "lucide-react";
-import { toast } from "sonner";
 import StaffSection from "@/components/school-admin/StaffSection";
 import TeachingSection from "@/components/school-admin/TeachingSection";
 import ClassesSection from "@/components/school-admin/ClassesSection";
@@ -40,8 +30,13 @@ import StudentsSection from "@/components/school-admin/StudentsSection";
 import PromotionSection from "@/components/school-admin/PromotionSection";
 import ParentsSection from "@/components/school-admin/ParentsSection";
 import InvitesSection from "@/components/school-admin/InvitesSection";
+import { type ClassRow, type StudentRow } from "@/components/school-admin/kit";
 import DashboardShell from "./DashboardShell";
 import FeesTabs from "@/components/finance/FeesTabs";
+import { naira, owed, type Invoice } from "@/components/finance/money";
+import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
+import MessagesSection from "@/components/comms/MessagesSection";
+import TasksSection from "@/components/comms/TasksSection";
 
 const INVITE_ROLES = ["teacher", "registrar", "bursar", "staff", "school_admin", "parent"];
 
@@ -59,35 +54,13 @@ const SECTIONS = [
   { id: "invites", label: "Invites", icon: UserPlus },
   { id: "fees", label: "Fees & Invoices", icon: Wallet },
   { id: "announcements", label: "Announcements", icon: Megaphone },
+  { id: "messages", label: "Messages", icon: MessageSquare },
+  { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "settings", label: "School Settings", icon: SettingsIcon },
 ] as const;
 
-function formatTs(ts: number): string {
-  if (!ts) return "--";
-  return new Date(ts).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-function formatWhen(ts: number): string {
-  const diff = Date.now() - ts;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return formatTs(ts);
-}
-
-function naira(kobo: number): string {
-  return `₦${(kobo / 100).toLocaleString(undefined, {
-    maximumFractionDigits: 2,
-  })}`;
-}
+type School = { name: string; curriculum: string | null; signInPage: string };
+type StaffMember = { role: string; status: string };
 
 const CURRICULUM_LABELS: Record<string, string> = {
   waec_neco: "WAEC/NECO",
@@ -96,37 +69,20 @@ const CURRICULUM_LABELS: Record<string, string> = {
   american: "American",
 };
 
-function curriculumLabel(curriculum?: string): string {
+function curriculumLabel(curriculum: string | null | undefined): string {
   return curriculum ? CURRICULUM_LABELS[curriculum] ?? curriculum : "—";
-}
-
-function targetBadgeClass(target: string): string {
-  switch (target) {
-    case "all":
-      return "bg-blue-50 text-blue-700 border border-blue-100";
-    case "teachers":
-      return "bg-green-50 text-green-700 border border-green-100";
-    case "students":
-      return "bg-yellow-50 text-yellow-700 border border-yellow-100";
-    case "parents":
-      return "bg-purple-50 text-purple-700 border border-purple-100";
-    case "staff":
-      return "bg-slate-50 text-slate-700 border border-slate-200";
-    default:
-      return "bg-slate-50 text-slate-500 border border-slate-100";
-  }
 }
 
 export default function SchoolAdminDashboard() {
   const { user } = useAuth();
-  const tenant = user?.schoolName
-    ? { name: user.schoolName, curriculum: user.schoolCurriculum ?? undefined, domain: `/s/${user.schoolSlug}`, createdAt: 0 }
+  const school: School | null = user?.schoolName
+    ? { name: user.schoolName, curriculum: user.schoolCurriculum ?? null, signInPage: `/s/${user.schoolSlug}` }
     : null;
   const [activeSection, setActiveSection] = useState("overview");
 
   return (
     <DashboardShell sections={SECTIONS} active={activeSection} onSelect={setActiveSection} roleLabel="School Admin">
-      {activeSection === "overview" && <OverviewSection tenant={tenant} />}
+      {activeSection === "overview" && <OverviewSection school={school} />}
       {activeSection === "students" && <StudentsSection onPromote={() => setActiveSection("promotion")} />}
       {activeSection === "promotion" && <PromotionSection />}
       {activeSection === "parents" && <ParentsSection onInvite={() => setActiveSection("invites")} />}
@@ -138,41 +94,41 @@ export default function SchoolAdminDashboard() {
       {activeSection === "grading" && <GradingSection />}
       {activeSection === "invites" && <InvitesSection roles={INVITE_ROLES} />}
       {activeSection === "fees" && <FeesTabs />}
-      {activeSection === "announcements" && <AnnouncementsSection />}
-      {activeSection === "settings" && <SettingsSection tenant={tenant} />}
+      {activeSection === "announcements" && <AnnouncementsSection post="school-or-class" canDeleteAny />}
+      {activeSection === "messages" && <MessagesSection />}
+      {activeSection === "tasks" && <TasksSection manage />}
+      {activeSection === "settings" && <SettingsSection school={school} />}
     </DashboardShell>
   );
 }
 
-function OverviewSection({ tenant }: { tenant: any }) {
-  const { data: students } = useStudents();
-  const { data: teachers } = useTeachers();
-  const { data: classes } = useClasses();
-  const { data: invoices } = useInvoices();
+function OverviewSection({ school }: { school: School | null }) {
+  const { data: students } = useApi<StudentRow[]>("/api/students");
+  const { data: staff } = useApi<StaffMember[]>("/api/staff");
+  const { data: classes } = useApi<ClassRow[]>("/api/classes");
+  const { data: invoices } = useApi<Invoice[]>("/api/payments", { section: "invoices" });
 
-  const outstandingKobo = (invoices ?? []).reduce((acc: number, inv: any) => {
-    if (inv.status === "pending" || inv.status === "partial") {
-      return acc + Math.max(0, inv.amountKobo - inv.paidAmountKobo);
-    }
-    return acc;
-  }, 0);
+  const count = (n: number | undefined) => (n === undefined ? "…" : String(n));
+  const outstanding = invoices
+    ?.filter((i) => i.status === "pending" || i.status === "partial")
+    .reduce((sum, i) => sum + owed(i), 0);
 
   const stats = [
-    { label: "Students", value: String(students?.length ?? 0), change: "Enrolled", icon: GraduationCap, color: "bg-blue-50 text-blue-600" },
-    { label: "Teachers", value: String(teachers?.length ?? 0), change: "Teaching staff", icon: BookOpen, color: "bg-green-50 text-green-600" },
-    { label: "Classes", value: String(classes?.length ?? 0), change: "Active classes", icon: School, color: "bg-yellow-50 text-yellow-600" },
-    { label: "Outstanding Fees", value: naira(outstandingKobo), change: "Pending + partial", icon: Wallet, color: "bg-slate-50 text-slate-600" },
+    { label: "Students", value: count(students?.filter((s) => s.status === "active").length), change: "Active", icon: GraduationCap, color: "bg-blue-50 text-blue-600" },
+    { label: "Teachers", value: count(staff?.filter((s) => s.role === "teacher" && s.status === "active").length), change: "Active teaching staff", icon: BookOpen, color: "bg-green-50 text-green-600" },
+    { label: "Classes", value: count(classes?.length), change: "This school", icon: School, color: "bg-yellow-50 text-yellow-600" },
+    { label: "Outstanding Fees", value: outstanding === undefined ? "…" : naira(outstanding), change: "Unpaid and part-paid", icon: Wallet, color: "bg-slate-50 text-slate-600" },
   ];
 
   return (
     <div>
       <div className="mb-10">
-        <h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">{tenant?.name ?? "Your school"}</h1>
-        <p className="text-slate-500 font-medium text-lg">{tenant ? `Curriculum: ${curriculumLabel(tenant.curriculum)}` : "Loading school details\u2026"}</p>
+        <h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">{school?.name ?? "Your school"}</h1>
+        <p className="text-slate-500 font-medium text-lg">{school ? `Curriculum: ${curriculumLabel(school.curriculum)}` : "Loading school details…"}</p>
       </div>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-10">
-        {stats.map((stat, i) => (
-          <Card key={i} className="border-0 shadow-sm bg-white/60 backdrop-blur-sm hover:shadow-md transition-all border-slate-100">
+        {stats.map((stat) => (
+          <Card key={stat.label} className="border-0 shadow-sm bg-white/60 backdrop-blur-sm hover:shadow-md transition-all border-slate-100">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
               <CardTitle className="text-sm font-semibold text-slate-500">{stat.label}</CardTitle>
               <div className={`${stat.color} p-2 rounded-lg`}><stat.icon className="h-4 w-4" /></div>
@@ -184,104 +140,30 @@ function OverviewSection({ tenant }: { tenant: any }) {
           </Card>
         ))}
       </div>
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 max-w-3xl">
-        <CardHeader><CardTitle className="text-base font-bold text-slate-800">School Record</CardTitle></CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Name</span><span className="font-bold text-slate-800">{tenant?.name ?? "\u2014"}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Curriculum</span><span className="font-bold text-slate-800">{curriculumLabel(tenant?.curriculum)}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Created</span><span className="font-bold text-slate-800">{tenant ? formatTs(tenant.createdAt) : "\u2014"}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Sign-in page</span><span className="font-bold text-slate-800">{tenant?.domain ?? "\u2014"}</span></div>
-        </CardContent>
-      </Card>
+      <SchoolRecord school={school} title="School Record" />
     </div>
   );
 }
 
-
-function AnnouncementsSection() {
-  const { data: announcements, isLoading: announcementsLoading, refetch: refetchAnnouncements } = useAnnouncements();
-  const [showForm, setShowForm] = useState(false);
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [target, setTarget] = useState<"all" | "teachers" | "students" | "parents" | "staff">("all");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleCreate = async () => {
-    if (!title.trim() || !content.trim()) { setError("Announcements need a title and some content."); return; }
-    setSubmitting(true); setError(null);
-    try {
-      await apiPost("/api/announcements", { title: title.trim(), content: content.trim(), target });
-      toast.success("Announcement created"); setTitle(""); setContent(""); setTarget("all"); setShowForm(false); refetchAnnouncements();
-    } catch (err) { const msg = err instanceof Error ? err.message : "Couldn't create announcement."; setError(msg); toast.error(msg); } finally { setSubmitting(false); }
-  };
-  const handleDelete = async (id: string) => { try { await apiDelete("/api/announcements", { id }); toast.success("Announcement deleted"); refetchAnnouncements(); } catch (err) { toast.error(err instanceof Error ? err.message : "Failed to delete"); } };
-
+function SchoolRecord({ school, title, note }: { school: School | null; title: string; note?: string }) {
   return (
-    <div>
-      <div className="flex items-center justify-between mb-8">
-        <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Announcements</h1><p className="text-slate-500 font-medium">Share updates with the whole school or specific groups.</p></div>
-        <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={() => setShowForm((v) => !v)}><Plus className="w-4 h-4" /> Create Announcement</Button>
-      </div>
-      {showForm && (
-        <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 mb-6">
-          <CardContent className="p-6">
-            <h3 className="text-base font-bold text-slate-800 mb-4">New Announcement</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Title</label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Mid-term break notice" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Audience</label>
-                <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={target} onChange={(e) => setTarget(e.target.value as any)}>
-                  <option value="all">Everyone</option><option value="teachers">Teachers</option><option value="students">Students</option><option value="parents">Parents</option><option value="staff">Staff</option>
-                </select>
-              </div>
-            </div>
-            <div className="mt-4"><label className="text-sm font-bold text-slate-700 block mb-2">Content</label><Textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Write the announcement\u2026" rows={4} className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-            {error && <p className="text-sm text-red-600 font-medium mt-3">{error}</p>}
-            <Button onClick={handleCreate} disabled={submitting} className="mt-4 bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md">
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Megaphone className="w-4 h-4" />} Create Announcement
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-      {announcementsLoading && <div className="animate-pulse text-slate-500 font-medium">Loading announcements\u2026</div>}
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100">
-        <CardContent className="p-6 space-y-4">
-          {(announcements ?? []).length === 0 && <p className="text-sm text-slate-500 font-medium">No announcements yet.</p>}
-          {(announcements ?? []).map((announcement: any) => (
-            <div key={announcement.id} className="p-4 rounded-xl border border-slate-100 bg-slate-50/50">
-              <div className="flex items-center justify-between mb-2 gap-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-bold text-slate-800">{announcement.title}</span>
-                  <span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${targetBadgeClass(announcement.target)}`}>{announcement.target}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-400 font-medium">{formatWhen(announcement.createdAt)}</span>
-                  <Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={() => handleDelete(announcement.id)}><Trash2 className="w-4 h-4" /></Button>
-                </div>
-              </div>
-              <p className="text-sm text-slate-600 font-medium leading-relaxed">{announcement.content}</p>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
+    <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 max-w-3xl">
+      <CardHeader><CardTitle className="text-base font-bold text-slate-800">{title}</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <div className="flex justify-between"><span className="text-slate-500 font-medium">Name</span><span className="font-bold text-slate-800">{school?.name ?? "—"}</span></div>
+        <div className="flex justify-between"><span className="text-slate-500 font-medium">Curriculum</span><span className="font-bold text-slate-800">{curriculumLabel(school?.curriculum)}</span></div>
+        <div className="flex justify-between"><span className="text-slate-500 font-medium">Sign-in page</span><span className="font-bold text-slate-800">{school?.signInPage ?? "—"}</span></div>
+        {note && <p className="pt-3 text-sm text-slate-500 font-medium leading-relaxed">{note}</p>}
+      </CardContent>
+    </Card>
   );
 }
 
-function SettingsSection({ tenant }: { tenant: any }) {
+function SettingsSection({ school }: { school: School | null }) {
   return (
     <div>
-      <div className="mb-8"><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">School Settings</h1><p className="text-slate-500 font-medium">View your school's configuration.</p></div>
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 max-w-3xl">
-        <CardHeader><CardTitle className="text-base font-bold text-slate-800">School Profile</CardTitle></CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Name</span><span className="font-bold text-slate-800">{tenant?.name ?? "\u2014"}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Curriculum</span><span className="font-bold text-slate-800">{curriculumLabel(tenant?.curriculum)}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Sign-in page</span><span className="font-bold text-slate-800">{tenant?.domain ?? "\u2014"}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 font-medium">Created</span><span className="font-bold text-slate-800">{tenant ? formatTs(tenant.createdAt) : "\u2014"}</span></div>
-          <p className="pt-3 text-sm text-slate-500 font-medium leading-relaxed">Editable school configuration (logo, domain, term dates) arrives with the settings milestone.</p>
-        </CardContent>
-      </Card>
+      <div className="mb-8"><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">School Settings</h1><p className="text-slate-500 font-medium">View your school&apos;s configuration.</p></div>
+      <SchoolRecord school={school} title="School Profile" note="Editable school configuration (logo, domain, term dates) arrives with the settings milestone." />
     </div>
   );
 }

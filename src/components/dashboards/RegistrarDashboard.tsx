@@ -6,7 +6,7 @@
  * guardians:manage, classes:manage (see src/lib/auth/permissions.ts).
  */
 import { useState } from "react";
-import { ArrowRightLeft, GraduationCap, LayoutDashboard, School, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Bell, GraduationCap, LayoutDashboard, ListTodo, MessageSquare, School, UserPlus, Users } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { useInvites } from "@/hooks/use-invites";
 import { CardContent } from "@/components/ui/card";
@@ -17,6 +17,9 @@ import ParentsSection from "@/components/school-admin/ParentsSection";
 import InvitesSection from "@/components/school-admin/InvitesSection";
 import ClassesSection from "@/components/school-admin/ClassesSection";
 import { Panel, SectionHeader, type StudentRow } from "@/components/school-admin/kit";
+import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
+import MessagesSection from "@/components/comms/MessagesSection";
+import TasksSection from "@/components/comms/TasksSection";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -25,6 +28,9 @@ const SECTIONS = [
   { id: "parents", label: "Parents", icon: Users },
   { id: "invites", label: "Parent invites", icon: UserPlus },
   { id: "classes", label: "Classes", icon: School },
+  { id: "announcements", label: "Announcements", icon: Bell },
+  { id: "messages", label: "Messages", icon: MessageSquare },
+  { id: "tasks", label: "My tasks", icon: ListTodo },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -38,6 +44,9 @@ export default function RegistrarDashboard() {
       {active === "parents" && <ParentsSection onInvite={() => setActive("invites")} />}
       {active === "invites" && <InvitesSection roles={["parent"]} />}
       {active === "classes" && <ClassesSection />}
+      {active === "announcements" && <AnnouncementsSection post="school-or-class" />}
+      {active === "messages" && <MessagesSection />}
+      {active === "tasks" && <TasksSection />}
     </DashboardShell>
   );
 }

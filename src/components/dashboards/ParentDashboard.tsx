@@ -7,7 +7,7 @@
  * scope: only children the school has linked to this parent.
  */
 import { useState } from "react";
-import { BookMarked, ClipboardCheck, GraduationCap, LayoutDashboard, Wallet } from "lucide-react";
+import { Bell, BookMarked, ClipboardCheck, GraduationCap, LayoutDashboard, MessageSquare, Wallet } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
@@ -16,6 +16,8 @@ import ResultsView from "@/components/family/ResultsView";
 import AttendanceView, { attendanceSummary } from "@/components/family/AttendanceView";
 import MaterialsView from "@/components/family/MaterialsView";
 import FeesView from "@/components/family/FeesView";
+import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
+import MessagesSection from "@/components/comms/MessagesSection";
 import { useChildren, useCurrentTerm } from "@/components/family/use-family";
 import { naira, owed, type Invoice } from "@/components/finance/money";
 import { Badge, Loading, Panel, SectionHeader, studentName, type StudentRow } from "@/components/school-admin/kit";
@@ -26,6 +28,8 @@ const SECTIONS = [
   { id: "attendance", label: "Attendance", icon: ClipboardCheck },
   { id: "fees", label: "Fees", icon: Wallet },
   { id: "materials", label: "Study materials", icon: BookMarked },
+  { id: "announcements", label: "Announcements", icon: Bell },
+  { id: "messages", label: "Messages", icon: MessageSquare },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -61,6 +65,8 @@ export default function ParentDashboard() {
           <FeesView returnReference={reference} />
         </div>
       )}
+      {active === "announcements" && <AnnouncementsSection />}
+      {active === "messages" && <MessagesSection intro="Message your school's staff, such as your child's teachers or the school office." />}
     </DashboardShell>
   );
 }

@@ -6,7 +6,7 @@
  * scope: only their own record. Student sign-in arrives in step 6.
  */
 import { useState } from "react";
-import { BookMarked, ClipboardCheck, GraduationCap, LayoutDashboard } from "lucide-react";
+import { Bell, BookMarked, ClipboardCheck, GraduationCap, LayoutDashboard, MessageSquare } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
@@ -14,6 +14,8 @@ import DashboardShell from "./DashboardShell";
 import ResultsView from "@/components/family/ResultsView";
 import AttendanceView, { attendanceSummary } from "@/components/family/AttendanceView";
 import MaterialsView from "@/components/family/MaterialsView";
+import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
+import MessagesSection from "@/components/comms/MessagesSection";
 import { useCurrentTerm, useOwnRecord } from "@/components/family/use-family";
 import { Loading, Panel, SectionHeader, studentName, type StudentRow } from "@/components/school-admin/kit";
 
@@ -22,6 +24,8 @@ const SECTIONS = [
   { id: "results", label: "My results", icon: GraduationCap },
   { id: "attendance", label: "Attendance", icon: ClipboardCheck },
   { id: "materials", label: "Study materials", icon: BookMarked },
+  { id: "announcements", label: "Announcements", icon: Bell },
+  { id: "messages", label: "Messages", icon: MessageSquare },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -30,6 +34,8 @@ export default function StudentDashboard() {
   const { data: me, isLoading, error } = useOwnRecord();
 
   const body = () => {
+    if (active === "announcements") return <AnnouncementsSection />;
+    if (active === "messages") return <MessagesSection intro="Message your teachers or the school office." />;
     if (error) return <p role="alert" className="text-sm text-red-600 font-medium">{error}</p>;
     if (isLoading && !me) return <Loading what="your record" />;
     if (!me) {

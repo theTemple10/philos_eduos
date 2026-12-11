@@ -15,14 +15,25 @@
 import { sql } from "drizzle-orm";
 import { pgError, rows, type Db } from "../school/common.ts";
 
-/** ok: let them in. no_account: no app account. no_school: account, but no active school. */
-export type SignInCheck = "ok" | "no_account" | "no_school";
+/**
+ * ok: let them in. no_account: no app account. no_school: account, but no
+ * active school. wrong_school: signed in on another school's page.
+ */
+export type SignInCheck = "ok" | "no_account" | "no_school" | "wrong_school";
 
-export async function checkSignIn(db: Db, authUser: { id: string; email?: string | null }): Promise<SignInCheck> {
-  const [account] = await rows<{ email: string; platformRole: string | null; verified: boolean; hasSchool: boolean }>(db, sql`
+/**
+ * `schoolSlug` is set when they signed in on a school's own page,
+ * /s/<slug>: only that school's members may sign in there.
+ */
+export async function checkSignIn(
+  db: Db,
+  authUser: { id: string; email?: string | null },
+  { schoolSlug }: { schoolSlug?: string | null } = {},
+): Promise<SignInCheck> {
+  const [account] = await rows<{ email: string; platformRole: string | null; verified: boolean; school: string | null }>(db, sql`
     select u.email, u.platform_role as "platformRole", u.email_verified_at is not null as verified,
-           exists (select 1 from memberships m join schools s on s.id = m.school_id
-                    where m.user_id = u.id and m.status = 'active' and s.status = 'active') as "hasSchool"
+           (select s.slug from memberships m join schools s on s.id = m.school_id
+             where m.user_id = u.id and m.status = 'active' and s.status = 'active' limit 1) as school
       from users u where u.id = ${authUser.id}`);
   if (!account) return "no_account";
 
@@ -43,5 +54,31 @@ export async function checkSignIn(db: Db, authUser: { id: string; email?: string
     }
   }
 
-  return account.hasSchool || account.platformRole === "super_admin" ? "ok" : "no_school";
+  if (schoolSlug) return account.school === schoolSlug ? "ok" : account.school ? "wrong_school" : "no_school";
+  return account.school || account.platformRole === "super_admin" ? "ok" : "no_school";
+}
+
+export type AccountProfile = {
+  id: string;
+  email: string;
+  name: string | null;
+  platformRole: string | null;
+  /** The active school role, or null (e.g. a platform admin). */
+  role: string | null;
+  membershipId: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  schoolSlug: string | null;
+};
+
+/** The signed-in person as the app sees them, or null without an account. */
+export async function accountProfile(db: Db, userId: string): Promise<AccountProfile | null> {
+  const [row] = await rows<AccountProfile>(db, sql`
+    select u.id, u.email, u.name, u.platform_role as "platformRole",
+           m.role, m.id as "membershipId", s.id as "schoolId", s.name as "schoolName", s.slug as "schoolSlug"
+      from users u
+      left join (memberships m join schools s on s.id = m.school_id and s.status = 'active')
+             on m.user_id = u.id and m.status = 'active'
+     where u.id = ${userId}`);
+  return row ?? null;
 }

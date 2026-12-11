@@ -37,7 +37,16 @@ const CALLBACK_ERROR_MESSAGES: Record<string, string> = {
     "That sign-in link has expired or was already used. Enter your email to get a new one.",
   auth_callback_failed:
     "We couldn't complete sign-in from that link. Request a new one and open it in this browser.",
+  no_account:
+    "There's no Philos EduOS account for that email. Schools invite their staff, parents and students: ask your school to send you an invite.",
+  no_school:
+    "Your account isn't linked to an active school right now. Please contact your school.",
 };
+
+/** Where to send a signed-in browser: the callback checks the account, then forwards to `redirect`. */
+function completeSignInUrl(redirect: string): string {
+  return `/api/auth/callback?next=${encodeURIComponent(redirect)}`;
+}
 
 function describeSendError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
@@ -66,12 +75,15 @@ function Auth() {
   );
 
   useEffect(() => {
+    // Already signed in: go through the account check. Not after a refusal,
+    // so a session that failed to clear can't bounce back and forth.
+    if (callbackError) return;
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) {
-        router.push(redirect);
+        window.location.assign(completeSignInUrl(redirect));
       }
     });
-  }, [supabase, router, redirect]);
+  }, [supabase, redirect, callbackError]);
 
   const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -111,7 +123,7 @@ function Auth() {
         type: "email",
       });
       if (verifyError) throw verifyError;
-      router.push(redirect);
+      window.location.assign(completeSignInUrl(redirect));
     } catch (error) {
       console.error("OTP verification error:", error);
       setError("The verification code you entered is incorrect.");

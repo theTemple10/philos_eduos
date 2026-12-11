@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { db } from "@/lib/db";
 import { checkSignIn } from "@/lib/auth/sign-in";
+import { acceptInvite } from "@/lib/school/invites";
 import { createClient } from "@/lib/supabase/server";
 
 function safeReturnPath(next: string | null, origin: string): string {
@@ -46,9 +47,13 @@ function isEmailOtpType(value: string | null): value is EmailOtpType {
  *   they type the 6-digit code, so both paths get the same account check.
  * Supabase reports failures (e.g. an expired link) as `error_code`.
  *
- * Once there is a session, the v2 account is checked (src/lib/auth/sign-in.ts).
- * Someone with no account or no active school is signed out again and sent
- * to /auth with a message instead of to a dashboard that would refuse them.
+ * Once there is a session:
+ * - `?invite=<code>` (from the join page): the invite is accepted first, in
+ *   one transaction (src/lib/school/invites.ts).
+ * - The v2 account is checked (src/lib/auth/sign-in.ts). `?school=<slug>`
+ *   (from /s/<slug>) also requires membership of that school.
+ * Anyone refused is signed out again and sent to /auth with a message,
+ * instead of to a dashboard that would refuse them.
  */
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
@@ -86,11 +91,19 @@ export async function GET(request: Request) {
     } = await supabase.auth.getUser();
     if (!user) return authErrorRedirect(requestUrl, "auth_callback_failed");
 
-    const check = await checkSignIn(db, user);
-    if (check !== "ok") {
+    const refuse = async (error: string) => {
       await supabase.auth.signOut();
-      return authErrorRedirect(requestUrl, check);
+      return authErrorRedirect(requestUrl, error);
+    };
+
+    const invite = searchParams.get("invite");
+    if (invite) {
+      const accepted = await acceptInvite(db, user, invite);
+      if (!accepted.ok) return refuse(`invite_${accepted.problem}`);
     }
+
+    const check = await checkSignIn(db, user, { schoolSlug: searchParams.get("school") });
+    if (check !== "ok") return refuse(check);
     return NextResponse.redirect(new URL(next, requestUrl.origin));
   } catch (err) {
     console.error("GET /api/auth/callback", err);

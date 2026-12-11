@@ -8,18 +8,8 @@ import { apiDelete, apiPatch, apiPost } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ErrorText, Field, Loading, Panel, SectionHeader, Select, Table, attempt } from "./kit";
+import { ErrorText, Field, Loading, Panel, SectionHeader, Select, Table, attempt, type ClassRow } from "./kit";
 
-type ClassRow = {
-  id: string;
-  level: string;
-  arm: string;
-  name: string;
-  capacity: number | null;
-  formTeacherId: string | null;
-  formTeacherName: string | null;
-  studentCount: number;
-};
 type Teacher = { id: string; name: string | null; email: string };
 
 export default function ClassesSection() {

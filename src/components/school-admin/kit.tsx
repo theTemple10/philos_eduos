@@ -115,3 +115,34 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export const formatDate = (iso: string | null | undefined) =>
   iso ? new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
+
+/** One row of GET /api/classes. */
+export type ClassRow = {
+  id: string;
+  level: string;
+  arm: string;
+  name: string;
+  capacity: number | null;
+  formTeacherId: string | null;
+  formTeacherName: string | null;
+  studentCount: number;
+};
+
+/** "JSS 1 Gold (12/40)": the class with this session's head count. */
+export const classWithCount = (c: ClassRow) => `${c.name} (${c.studentCount}${c.capacity ? `/${c.capacity}` : ""})`;
+
+/** One row of GET /api/students. */
+export type StudentRow = {
+  id: string;
+  admissionNo: string;
+  firstName: string;
+  lastName: string;
+  otherNames: string | null;
+  dateOfBirth: string | null;
+  status: "active" | "graduated" | "withdrawn";
+  classId: string | null;
+  className: string | null;
+};
+
+export const studentName = (s: Pick<StudentRow, "firstName" | "lastName" | "otherNames">) =>
+  [s.firstName, s.otherNames, s.lastName].filter(Boolean).join(" ");

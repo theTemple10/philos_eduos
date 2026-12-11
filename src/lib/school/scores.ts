@@ -42,6 +42,8 @@ export type TermResults = {
   termLabel: string;
   className: string | null;
   released: boolean;
+  /** The assessment parts that term was marked in (the session's scheme), for column headings. */
+  components: { key: string; label: string; max: number }[];
   subjects: SubjectResult[];
 };
 export type StudentResults = { studentId: string; name: string; terms: TermResults[] };
@@ -89,13 +91,14 @@ export function studentResults(
       let term = terms.find((t) => t.termId === m.termId);
       if (!term) {
         term = { termId: m.termId, termLabel: termLabel(m.termNumber, m.sessionName),
-                 className: m.className, released: m.released, subjects: [] };
+                 className: m.className, released: m.released, components: [], subjects: [] };
         terms.push(term);
       }
     }
     for (const term of terms) {
       const termMarks = marks.filter((m) => m.termId === term.termId);
       const scheme = await schemeForSession(db, actor.schoolId, termMarks[0].sessionId);
+      term.components = scheme.components.map(({ key, label, max }) => ({ key, label, max: Number(max) }));
       const subjects = [...new Map(termMarks.map((m) => [m.subjectId, m.subjectName])).entries()];
       term.subjects = subjects.map(([subjectId, subjectName]) =>
         subjectResult(scheme, { subjectId, subjectName }, termMarks.filter((m) => m.subjectId === subjectId)),

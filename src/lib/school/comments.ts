@@ -16,6 +16,7 @@ import { FROZEN, releasedSql } from "./results.ts";
 import { teachesSql } from "./scores.ts";
 import { studentReach } from "./students.ts";
 import { termInSchool } from "./terms.ts";
+import { auditLog } from "../db/v2/schema.ts";
 
 export type CommentView = {
   id: string;
@@ -275,10 +276,22 @@ export function reopenComment(db: Db, actor: Actor, scope: Scope, input: unknown
     const e = await editable(db, actor, scope, id);
     if ("problem" in e) return e.problem!;
     if (e.rc.status !== "approved") return fail(409, "That comment is still a draft.");
-    await db.execute(sql`update report_comments
-                            set status = 'draft', draft = coalesce(final_text, draft), final_text = null,
-                                approved_by = null, approved_at = null
-                          where id = ${id}`);
+    const before = await getComment(db, actor, id);
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`update report_comments
+                              set status = 'draft', draft = coalesce(final_text, draft), final_text = null,
+                                  approved_by = null, approved_at = null
+                            where id = ${id}`);
+      // Approved words may have been read already: keep them.
+      await tx.insert(auditLog).values({
+        schoolId: actor.schoolId, actorId: actor.userId, actorEmail: actor.email ?? null,
+        action: "comments.reopened", targetType: "student", targetId: e.rc.studentId,
+        details: {
+          commentId: id, student: before.studentName, subject: before.subjectName ?? "General comment",
+          term: before.termLabel, approvedText: before.finalText, approvedAt: before.approvedAt,
+        },
+      });
+    });
     return ok(await getComment(db, actor, id));
   });
 }

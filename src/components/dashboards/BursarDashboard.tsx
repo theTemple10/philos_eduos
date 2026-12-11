@@ -6,7 +6,7 @@
  * students:read (see src/lib/auth/permissions.ts).
  */
 import { useState } from "react";
-import { CreditCard, FileText, LayoutDashboard, Wallet } from "lucide-react";
+import { Bell, CreditCard, FileText, LayoutDashboard, ListTodo, MessageSquare, Wallet } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { CardContent } from "@/components/ui/card";
 import DashboardShell from "./DashboardShell";
@@ -15,12 +15,18 @@ import InvoicesSection from "@/components/finance/InvoicesSection";
 import PaymentsSection from "@/components/finance/PaymentsSection";
 import { isOverdue, naira, owed, type Invoice, type Payment } from "@/components/finance/money";
 import { Panel, SectionHeader } from "@/components/school-admin/kit";
+import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
+import MessagesSection from "@/components/comms/MessagesSection";
+import TasksSection from "@/components/comms/TasksSection";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "invoices", label: "Invoices", icon: FileText },
   { id: "payments", label: "Payments", icon: CreditCard },
   { id: "schedules", label: "Fee schedules", icon: Wallet },
+  { id: "announcements", label: "Announcements", icon: Bell },
+  { id: "messages", label: "Messages", icon: MessageSquare },
+  { id: "tasks", label: "My tasks", icon: ListTodo },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -32,6 +38,9 @@ export default function BursarDashboard() {
       {active === "invoices" && <InvoicesSection />}
       {active === "payments" && <PaymentsSection />}
       {active === "schedules" && <FeeSchedulesSection />}
+      {active === "announcements" && <AnnouncementsSection />}
+      {active === "messages" && <MessagesSection />}
+      {active === "tasks" && <TasksSection />}
     </DashboardShell>
   );
 }

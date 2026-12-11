@@ -8,7 +8,7 @@
  * form class (src/lib/auth/permissions.ts).
  */
 import { useState } from "react";
-import { BookOpen, ClipboardCheck, FileText, GraduationCap, LayoutDashboard, MessageSquareText } from "lucide-react";
+import { Bell, BookOpen, ClipboardCheck, FileText, GraduationCap, LayoutDashboard, ListTodo, MessageSquare, MessageSquareText } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
@@ -17,6 +17,9 @@ import ScoresSection from "@/components/teacher/ScoresSection";
 import AttendanceSection from "@/components/teacher/AttendanceSection";
 import CommentsSection from "@/components/teacher/CommentsSection";
 import MaterialsSection from "@/components/teacher/MaterialsSection";
+import AnnouncementsSection from "@/components/comms/AnnouncementsSection";
+import MessagesSection from "@/components/comms/MessagesSection";
+import TasksSection from "@/components/comms/TasksSection";
 import { todayLocal, useTeaching } from "@/components/teacher/use-teaching";
 import { Badge, Loading, Panel, SectionHeader } from "@/components/school-admin/kit";
 
@@ -26,6 +29,9 @@ const SECTIONS = [
   { id: "scores", label: "Score sheets", icon: GraduationCap },
   { id: "comments", label: "Report comments", icon: MessageSquareText },
   { id: "materials", label: "Study materials", icon: FileText },
+  { id: "announcements", label: "Announcements", icon: Bell },
+  { id: "messages", label: "Messages", icon: MessageSquare },
+  { id: "tasks", label: "My tasks", icon: ListTodo },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -41,6 +47,9 @@ export default function TeacherDashboard() {
       {active === "scores" && <ScoresSection />}
       {active === "comments" && <CommentsSection />}
       {active === "materials" && <MaterialsSection />}
+      {active === "announcements" && <AnnouncementsSection post="class" />}
+      {active === "messages" && <MessagesSection />}
+      {active === "tasks" && <TasksSection />}
     </DashboardShell>
   );
 }

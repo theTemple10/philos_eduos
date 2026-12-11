@@ -45,7 +45,9 @@ export function classReach(actor: Actor, scope: Scope): SQL {
     case "school":
       return sql`true`;
     case "assigned":
-      return sql`c.id in (select ta.class_id from teaching_assignments ta where ta.teacher_id = ${actor.membershipId})`;
+      // Classes they teach a subject in, and their form class (see scope-sql.ts).
+      return sql`(c.form_teacher_id = ${actor.membershipId}
+        or c.id in (select ta.class_id from teaching_assignments ta where ta.teacher_id = ${actor.membershipId}))`;
     case "children":
       return sql`c.id in (
         select e.class_id from enrollments e

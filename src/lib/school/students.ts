@@ -57,11 +57,13 @@ export function studentReach(actor: Actor, scope: Scope): SQL {
     case "school":
       return sql`true`;
     case "assigned":
+      // This session's students in the classes the teacher teaches or is form teacher of.
       return sql`s.id in (
         select e2.student_id from enrollments e2
           join academic_sessions a2 on a2.id = e2.session_id and a2.is_current
-          join teaching_assignments ta on ta.class_id = e2.class_id
-         where ta.teacher_id = ${actor.membershipId})`;
+          join classes c2 on c2.id = e2.class_id
+         where c2.form_teacher_id = ${actor.membershipId}
+            or c2.id in (select ta.class_id from teaching_assignments ta where ta.teacher_id = ${actor.membershipId}))`;
     case "children":
       return sql`s.id in (select g.student_id from guardians g where g.parent_user_id = ${actor.userId})`;
     case "self":

@@ -18,7 +18,7 @@ export type Actor = ScopeActor & { email?: string };
 // ---------------------------------------------------------------- results
 
 /** 422/429/502/503 only pass through from an outside service (the AI drafter). */
-export type Fail = { ok: false; status: 400 | 404 | 409 | 422 | 429 | 502 | 503; error: string };
+export type Fail = { ok: false; status: 400 | 403 | 404 | 409 | 422 | 429 | 502 | 503; error: string };
 export type Result<T> = { ok: true; data: T } | Fail;
 
 export const ok = <T>(data: T): Result<T> => ({ ok: true, data });

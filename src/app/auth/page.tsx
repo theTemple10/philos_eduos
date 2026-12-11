@@ -41,6 +41,18 @@ const CALLBACK_ERROR_MESSAGES: Record<string, string> = {
     "There's no Philos EduOS account for that email. Schools invite their staff, parents and students: ask your school to send you an invite.",
   no_school:
     "Your account isn't linked to an active school right now. Please contact your school.",
+  wrong_school:
+    "Your account belongs to a different school. Sign in on your own school's page, or here.",
+  invite_invalid:
+    "That invite code doesn't match this email address. Check both, or ask your school for a new invite.",
+  invite_used:
+    "That invite has already been used. If it was you, just sign in with your email.",
+  invite_expired:
+    "That invite has expired. Ask your school to send a new one.",
+  invite_suspended:
+    "That school's account is suspended, so its invites can't be used right now.",
+  invite_taken:
+    "Your account already has an active role at a school, so this invite can't be added. Ask that school to end it first.",
 };
 
 /** Where to send a signed-in browser: the callback checks the account, then forwards to `redirect`. */

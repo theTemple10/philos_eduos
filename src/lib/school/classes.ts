@@ -166,12 +166,16 @@ export function deleteClass(db: Db, actor: Actor, id: unknown): Promise<Result<{
   return run(
     async () => {
       const classId = readUuid({ id }, "id", { required: true })!;
-      // Fee schedules and materials would go with the class (cascade): refuse instead.
-      const [usage] = await rows<{ fees: number; materials: number }>(
+      // Another school's class is simply not found: check that before saying
+      // anything about what the class holds (M2 step 7 isolation test).
+      const [usage] = await rows<{ found: boolean; fees: number; materials: number }>(
         db,
-        sql`select (select count(*)::int from fee_schedules where class_id = ${classId}) as fees,
+        sql`select exists (select 1 from classes where id = ${classId} and school_id = ${actor.schoolId}) as found,
+                   (select count(*)::int from fee_schedules where class_id = ${classId}) as fees,
                    (select count(*)::int from study_materials where class_id = ${classId}) as materials`,
       );
+      if (!usage.found) return notFound("That class");
+      // Fee schedules and materials would go with the class (cascade): refuse instead.
       if (usage.fees > 0 || usage.materials > 0) {
         return fail(409, "This class has fee schedules or learning materials. Remove those first.");
       }

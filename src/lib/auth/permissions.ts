@@ -7,7 +7,9 @@
  *
  * A grant has a SCOPE that narrows which records it reaches:
  * - "school"   every record in the caller's school
- * - "assigned" only classes/subjects in the teacher's teaching assignments
+ * - "assigned" only the teacher's classes: those in their teaching assignments
+ *              and their form class. Scores and subject comments are narrower
+ *              still: only the subjects they teach there.
  * - "children" only students the parent is a guardian of
  * - "self"     only the student themself, or rows the caller owns
  *

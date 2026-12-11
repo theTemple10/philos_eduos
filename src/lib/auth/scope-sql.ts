@@ -34,6 +34,15 @@ const ENROLLED_THIS_SESSION = `
   join enrollments e on e.student_id = s.id
   join academic_sessions a on a.id = e.session_id and a.is_current`;
 
+/**
+ * A teacher's classes: those they teach a subject in, and their form class
+ * (a form teacher keeps the register and writes the general report comment
+ * even if they teach the class no subject). `c` is the class, $3 the
+ * teacher's membership.
+ */
+const TEACHES_OR_FORM = `(c.form_teacher_id = $3
+  or exists (select 1 from teaching_assignments ta where ta.class_id = c.id and ta.teacher_id = $3))`;
+
 /** May the caller reach this student under the given scope? */
 export function studentScopeQuery(scope: Scope, studentId: string, actor: ScopeActor): ScopeQuery {
   switch (scope) {
@@ -42,8 +51,8 @@ export function studentScopeQuery(scope: Scope, studentId: string, actor: ScopeA
     case "assigned":
       return {
         text: `select 1 from students s ${ENROLLED_THIS_SESSION}
-                 join teaching_assignments ta on ta.class_id = e.class_id
-                where s.id = $1 and s.school_id = $2 and ta.teacher_id = $3
+                 join classes c on c.id = e.class_id
+                where s.id = $1 and s.school_id = $2 and ${TEACHES_OR_FORM}
                 limit 1`,
         params: [studentId, actor.schoolId, actor.membershipId],
       };
@@ -68,9 +77,8 @@ export function classScopeQuery(scope: Scope, classId: string, actor: ScopeActor
       return { text: `select 1 from classes c where c.id = $1 and c.school_id = $2`, params: [classId, actor.schoolId] };
     case "assigned":
       return {
-        text: `select 1 from teaching_assignments ta join classes c on c.id = ta.class_id
-                where c.id = $1 and c.school_id = $2 and ta.teacher_id = $3
-                limit 1`,
+        text: `select 1 from classes c
+                where c.id = $1 and c.school_id = $2 and ${TEACHES_OR_FORM}`,
         params: [classId, actor.schoolId, actor.membershipId],
       };
     case "children":

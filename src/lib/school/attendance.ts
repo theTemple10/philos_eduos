@@ -11,7 +11,7 @@
 import { sql } from "drizzle-orm";
 import type { Scope } from "../auth/permissions.ts";
 import { classReach } from "./classes.ts";
-import { asBody, fail, notFound, ok, readDate, readOneOf, readUuid, rows, run, type Actor, type Db, type Result } from "./common.ts";
+import { Invalid, asBody, fail, notFound, ok, readDate, readOneOf, readUuid, rows, run, type Actor, type Db, type Result } from "./common.ts";
 import { studentReach } from "./students.ts";
 import { termForDate } from "./terms.ts";
 
@@ -73,6 +73,51 @@ export function register(db: Db, actor: Actor, scope: Scope, query: { date: unkn
   });
 }
 
+/** Today in Nigeria (UTC+1): the latest day that can be marked. */
+const nigeriaToday = () => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/**
+ * Save a class's register for one day in one go. Body: { date, classId,
+ * marks: [{ studentId, status }] }. Every student must be on the class's
+ * roster this session; all or nothing. Returns the class's register.
+ */
+export function markRegister(db: Db, actor: Actor, scope: Scope, input: unknown): Promise<Result<RegisterRow[]>> {
+  return run(async () => {
+    if (scope !== "school" && scope !== "assigned") return notFound("That class");
+    const body = asBody(input);
+    const date = readDate(body, "date");
+    if (!date) return fail(400, "date is required.");
+    if (date > nigeriaToday()) return fail(400, "Attendance can't be marked for a future date.");
+    const classId = readUuid(body, "classId", { required: true })!;
+    if (!Array.isArray(body.marks) || body.marks.length === 0) return fail(400, "marks must be a non-empty list.");
+    if (body.marks.length > 500) return fail(400, "Send at most 500 marks at a time.");
+
+    const roster = await register(db, actor, scope, { date, classId });
+    if (!roster.ok) return roster;
+    const onRoll = new Set(roster.data.map((r) => r.studentId));
+    const marks = body.marks.map((raw, i) => {
+      const entry = asBody(raw);
+      const studentId = readUuid(entry, "studentId", { required: true })!;
+      if (!onRoll.has(studentId)) throw new Invalid(`marks[${i}]: that student isn't in this class this session.`);
+      const status = readOneOf(entry, "status", ATTENDANCE_STATUSES);
+      if (!status) throw new Invalid(`marks[${i}]: status must be one of: ${ATTENDANCE_STATUSES.join(", ")}.`);
+      return { studentId, status };
+    });
+
+    const termId = await termForDate(db, actor.schoolId, date);
+    await db.transaction(async (tx) => {
+      for (const m of marks) {
+        await tx.execute(sql`
+          insert into attendance (school_id, student_id, term_id, date, status, marked_by)
+          values (${actor.schoolId}, ${m.studentId}, ${termId}, ${date}, ${m.status}, ${actor.userId})
+          on conflict (student_id, date)
+          do update set status = excluded.status, term_id = excluded.term_id, marked_by = excluded.marked_by, marked_at = now()`);
+      }
+    });
+    return register(db, actor, scope, { date, classId });
+  });
+}
+
 /** Mark (or re-mark) one student for one day. Body: { studentId, date, status } */
 export function markAttendance(db: Db, actor: Actor, scope: Scope, input: unknown): Promise<Result<AttendanceRecord>> {
   return run(async () => {
@@ -82,9 +127,7 @@ export function markAttendance(db: Db, actor: Actor, scope: Scope, input: unknow
     if (!date) return fail(400, "date is required.");
     const status = readOneOf(body, "status", ATTENDANCE_STATUSES);
     if (!status) return fail(400, `status must be one of: ${ATTENDANCE_STATUSES.join(", ")}.`);
-    // Today in Nigeria (UTC+1) is the latest day that can be marked.
-    const today = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
-    if (date > today) return fail(400, "Attendance can't be marked for a future date.");
+    if (date > nigeriaToday()) return fail(400, "Attendance can't be marked for a future date.");
     if (!(await reachesStudent(db, actor, scope, studentId))) return notFound("That student");
 
     const termId = await termForDate(db, actor.schoolId, date);

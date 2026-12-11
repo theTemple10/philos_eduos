@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { actorOf, requirePermission } from "@/lib/auth/context";
 import { readJson, reply, serverError } from "@/lib/api/reply";
-import { markAttendance, register, studentAttendance } from "@/lib/school/attendance";
+import { markAttendance, markRegister, register, studentAttendance } from "@/lib/school/attendance";
 
 /**
  * ?studentId=<id>              one student's attendance, newest first
@@ -22,12 +22,19 @@ export async function GET(request: Request) {
   }
 }
 
-/** Body: { studentId, date, status } (present, absent, late or excused). Marking again changes the mark. */
+/**
+ * Body: { studentId, date, status } (present, absent, late or excused), or a
+ * whole class at once: { date, classId, marks: [{ studentId, status }] }.
+ * Marking again changes the mark.
+ */
 export async function POST(request: Request) {
   try {
     const auth = await requirePermission("attendance:write");
     if (!auth.ok) return auth.response;
-    return reply(await markAttendance(db, actorOf(auth.ctx), auth.scope, await readJson(request)));
+    const body = await readJson(request);
+    const actor = actorOf(auth.ctx);
+    if (body && typeof body === "object" && "marks" in body) return reply(await markRegister(db, actor, auth.scope, body));
+    return reply(await markAttendance(db, actor, auth.scope, body));
   } catch (err) {
     return serverError("POST /api/attendance", err);
   }

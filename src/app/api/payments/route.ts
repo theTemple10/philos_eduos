@@ -6,6 +6,7 @@ import { readJson, reply, serverError } from "@/lib/api/reply";
 import { PAYMENT_ACTIONS } from "@/lib/payments/actions";
 import { paystack, paystackConfigured } from "@/lib/payments/paystack";
 import {
+  cancelInvoice,
   createFeeSchedule,
   createInvoice,
   deleteFeeSchedule,
@@ -14,6 +15,7 @@ import {
   listInvoices,
   listPayments,
   paymentByReference,
+  recordPayment,
   startPayment,
   updateFeeSchedule,
   verifyPayment,
@@ -57,6 +59,8 @@ const NEEDS: Record<string, Permission> = {
   [PAYMENT_ACTIONS.updateFeeSchedule]: "fees:manage",
   [PAYMENT_ACTIONS.createInvoice]: "fees:manage",
   [PAYMENT_ACTIONS.generateInvoices]: "fees:manage",
+  [PAYMENT_ACTIONS.cancelInvoice]: "fees:manage",
+  [PAYMENT_ACTIONS.recordPayment]: "fees:manage",
   [PAYMENT_ACTIONS.initializePayment]: "payments:make",
   [PAYMENT_ACTIONS.verifyPayment]: "payments:read",
 };
@@ -82,6 +86,10 @@ export async function POST(request: Request) {
         return reply(await createInvoice(db, actor, body), 201);
       case PAYMENT_ACTIONS.generateInvoices:
         return reply(await generateInvoices(db, actor, body));
+      case PAYMENT_ACTIONS.cancelInvoice:
+        return reply(await cancelInvoice(db, actor, body));
+      case PAYMENT_ACTIONS.recordPayment:
+        return reply(await recordPayment(db, actor, body), 201);
       case PAYMENT_ACTIONS.initializePayment: {
         if (!paystackConfigured()) {
           return NextResponse.json({ error: "Online payments aren't switched on for this site yet." }, { status: 503 });

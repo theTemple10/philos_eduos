@@ -107,3 +107,67 @@ export const TERM_NAMES = ["First", "Second", "Third"] as const;
 export function termLabel(number: number, sessionName: string): string {
   return `${TERM_NAMES[number - 1] ?? `Term ${number}`} term, ${sessionName}`;
 }
+
+/**
+ * Check a scheme a school admin is saving (M2 step 4). Returns the scheme
+ * (boundaries sorted highest first) or a message saying what's wrong.
+ * Stricter than `schemeFrom`, which only guards what is already stored.
+ */
+export function parseScheme(input: unknown): { ok: true; scheme: Scheme } | { ok: false; error: string } {
+  const bad = (error: string) => ({ ok: false as const, error });
+  const body = input as { components?: unknown; gradeBoundaries?: unknown } | null;
+  const components = body?.components;
+  const boundaries = body?.gradeBoundaries;
+
+  if (!Array.isArray(components) || components.length < 1 || components.length > 6) {
+    return bad("A scheme has 1 to 6 components (e.g. CA 1, CA 2, Exam).");
+  }
+  const keys = new Set<string>();
+  const cleanComponents: Component[] = [];
+  for (const c of components as { key?: unknown; label?: unknown; max?: unknown }[]) {
+    const key = typeof c?.key === "string" ? c.key.trim() : "";
+    const label = typeof c?.label === "string" ? c.label.trim() : "";
+    if (!/^[a-z][a-z0-9_]{0,19}$/.test(key)) return bad("Each component needs a short key: lowercase letters, digits and _, like ca1.");
+    if (keys.has(key)) return bad(`Two components share the key "${key}".`);
+    keys.add(key);
+    if (!label || label.length > 30) return bad(`Component "${key}" needs a label of up to 30 characters.`);
+    if (typeof c.max !== "number" || !Number.isInteger(c.max) || c.max < 1 || c.max > 100) {
+      return bad(`${label} must be marked out of a whole number from 1 to 100.`);
+    }
+    cleanComponents.push({ key, label, max: c.max });
+  }
+
+  if (!Array.isArray(boundaries) || boundaries.length < 2 || boundaries.length > 15) {
+    return bad("A grading key has 2 to 15 grades.");
+  }
+  const grades = new Set<string>();
+  const mins = new Set<number>();
+  const cleanBoundaries: Boundary[] = [];
+  for (const b of boundaries as { grade?: unknown; min?: unknown; remark?: unknown }[]) {
+    const grade = typeof b?.grade === "string" ? b.grade.trim() : "";
+    if (!grade || grade.length > 5) return bad("Each grade needs a name of up to 5 characters, like A1.");
+    if (grades.has(grade)) return bad(`The grade "${grade}" appears twice.`);
+    grades.add(grade);
+    if (typeof b.min !== "number" || !Number.isFinite(b.min) || b.min < 0 || b.min > 100) {
+      return bad(`${grade} needs a lowest percentage from 0 to 100.`);
+    }
+    if (mins.has(b.min)) return bad(`Two grades start at ${b.min}%.`);
+    mins.add(b.min);
+    const remark = typeof b.remark === "string" && b.remark.trim() ? b.remark.trim().slice(0, 40) : undefined;
+    cleanBoundaries.push(remark ? { grade, min: b.min, remark } : { grade, min: b.min });
+  }
+  if (!mins.has(0)) return bad("The lowest grade must start at 0%, so every total gets a grade.");
+
+  return {
+    ok: true,
+    scheme: { components: cleanComponents, gradeBoundaries: cleanBoundaries.sort((a, b) => b.min - a.min) },
+  };
+}
+
+/** Do two schemes mark the same things (keys and maximums, in order)? Labels and grades may differ. */
+export function sameComponents(a: Scheme, b: Scheme): boolean {
+  return (
+    a.components.length === b.components.length &&
+    a.components.every((c, i) => c.key === b.components[i].key && Number(c.max) === Number(b.components[i].max))
+  );
+}

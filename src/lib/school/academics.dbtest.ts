@@ -115,6 +115,7 @@ test("release: families see the term once it's released, and it's audited", asyn
   assert.deepEqual(await subjectsSeen(s.parent, "children"), ["English Language", "Mathematics"]);
   const mine = data(await myResults(db, s.studentActor))!;
   assert.deepEqual([mine.terms[0].released, mine.terms[0].className], [true, "JSS 1 Gold"]);
+  assert.deepEqual(mine.terms[0].components.map((c) => [c.label, c.max]), [["CA 1", 20], ["CA 2", 20], ["Exam", 60]]);
   const audit = await rows<{ action: string }>(db, sql`select action from audit_log where action like 'results.%'`);
   assert.deepEqual(audit.map((a) => a.action), ["results.released"]);
 

@@ -1,23 +1,7 @@
-import { defineConfig } from "drizzle-kit";
-import { loadEnvConfig } from "@next/env";
-
-// Drizzle Kit does not load Next.js' .env.local file by default. Use the same
-// environment loader as the app so `npm run db:push` works from a fresh clone.
-loadEnvConfig(process.cwd());
-
-const databaseUrl = process.env.DATABASE_URL?.trim();
-
-if (!databaseUrl) {
-  throw new Error(
-    "DATABASE_URL is missing. Copy .env.example to .env.local and set DATABASE_URL to your Supabase PostgreSQL connection string before running Drizzle commands.",
-  );
-}
-
-export default defineConfig({
-  schema: "./src/lib/db/schema.ts",
-  out: "./drizzle",
-  dialect: "postgresql",
-  dbCredentials: {
-    url: databaseUrl,
-  },
-});
+/**
+ * The default Drizzle Kit config is the v2 schema's (docs/m2-plan.md), so a
+ * bare `npx drizzle-kit ...` can never apply the old v1 schema to a v2
+ * database. Don't use `drizzle-kit push`: the schema changes only through
+ * the reviewed SQL migrations in ./drizzle (see drizzle/README.md).
+ */
+export { default } from "./drizzle.v2.config";

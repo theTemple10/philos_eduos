@@ -49,10 +49,13 @@ npm install
 cp .env.example .env.local
 # Edit .env.local with your Supabase, Resend, etc. credentials
 
-# 3. Push the database schema to Supabase
-npm run db:push
+# 3. Create the database schema (reviewed SQL migrations in ./drizzle)
+npm run db:migrate
 
-# 4. Start the dev server
+# 4. Make yourself the platform super-admin
+npm run admin:bootstrap -- you@example.com
+
+# 5. Start the dev server
 npm run dev
 ```
 
@@ -66,9 +69,10 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run build` | Production build |
 | `npm run start` | Start production server |
 | `npm run lint` | Run ESLint |
-| `npm run db:push` | Push Drizzle schema to Supabase |
-| `npm run db:generate` | Generate migration files |
-| `npm run db:migrate` | Run migrations |
+| `npm run db:generate` | Generate a migration from `src/lib/db/v2/schema.ts` (see `drizzle/README.md`) |
+| `npm run db:migrate` | Apply the migrations in `./drizzle` |
+| `npm run db:rehearse` | Rehearse every migration on a local Postgres (Docker) |
+| `npm run admin:bootstrap -- <email>` | Make an email the platform super-admin |
 | `npm run db:studio` | Open Drizzle Studio |
 | `npm run storage:setup` | Create/update the private `materials` storage bucket |
 | `npm test` | Unit tests (Node's built-in runner) |

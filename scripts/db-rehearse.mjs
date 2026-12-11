@@ -10,7 +10,7 @@
  * Steps:
  *   1. Wipe the local database; add a stub `auth.users` (Supabase has the real one).
  *   2. Recreate the v1 schema and test-sized data like production's.
- *   3. Apply drizzle/ migrations (0000 drop v1, 0001 v2, 0002 auth FK + RLS).
+ *   3. Apply drizzle/ migrations (0000 drop v1, 0001 v2, 0002 auth FK + RLS, 0003 result releases).
  *   4. Apply them again: must be a no-op.
  *   5. Check the rules the app will rely on (each inside a rolled-back transaction).
  *   6. Prove the 0000 guard refuses to drop real-looking data.
@@ -103,7 +103,7 @@ try {
   // 4: idempotent
   drizzle(["migrate", "--config=drizzle.v2.config.ts"]);
   const [{ n: applied }] = await sql`select count(*)::int n from public.__migrations`;
-  ok(applied === 3, `re-running migrate is a no-op (${applied} migrations recorded)`);
+  ok(applied === 4, `re-running migrate is a no-op (${applied} migrations recorded)`);
 
   // 5: rules
   const u1 = randomUUID(), u2 = randomUUID();

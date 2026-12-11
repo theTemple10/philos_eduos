@@ -47,6 +47,9 @@ Live: https://philoseduos-sepia.vercel.app (Vercel deploys `main`).
 - **Merging:** the owner reviews and merges. Don't merge your own PRs.
 - **Supply chain:** don't install package versions published in the last 14 days. Pin with `overrides` if a dependency pulls one in (see README → Dependency Overrides).
 - **Checks before a PR:** `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`.
+  On `m2` work, also `npm run test:db` and `npm run db:rehearse` (both need the
+  rehearsal Postgres in Docker; see docs/m2-plan.md §7). They refuse any
+  database that isn't local.
 
 ## Setting up a new machine
 ```bash

@@ -24,9 +24,9 @@ test("school admin holds everything school-wide, but doesn't pay fees as a paren
   }
 });
 
-test("only the school admin configures the school and appoints staff", () => {
+test("only the school admin configures the school, appoints staff and releases results", () => {
   for (const role of SCHOOL_ROLES) {
-    for (const p of ["school:configure", "staff:manage", "sessions:manage", "subjects:manage", "assignments:manage", "audit:read"] as const) {
+    for (const p of ["school:configure", "staff:manage", "sessions:manage", "subjects:manage", "assignments:manage", "audit:read", "results:release"] as const) {
       assert.equal(can(role, p), role === "school_admin", `${role} / ${p}`);
     }
   }

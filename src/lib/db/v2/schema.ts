@@ -629,11 +629,14 @@ export const announcements = pgTable(
     title: text("title").notNull(),
     body: text("body").notNull(),
     audience: text("audience").notNull().default("all"),
+    /** null = the whole school; otherwise one class (a teacher's announcements). */
+    classId: uuid("class_id").references(() => classes.id, { onDelete: "cascade" }),
     authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
     index("announcements_school_created_idx").on(t.schoolId, t.createdAt),
+    index("announcements_class_idx").on(t.classId),
     check("announcements_audience_ck", oneOf(t.audience, AUDIENCES)),
   ],
 );

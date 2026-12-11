@@ -41,6 +41,9 @@ function drizzle(args) {
     env: { ...process.env, DATABASE_URL: URL_ },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    // On Windows npx is npx.cmd, which Node only runs through a shell.
+    // The arguments are fixed strings and the local URL, so a shell is safe here.
+    shell: process.platform === "win32",
   });
 }
 

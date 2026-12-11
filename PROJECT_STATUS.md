@@ -76,9 +76,10 @@ All migrated from Convex to Supabase/Fetch patterns. `react-router` imports repl
 ### 1. Create Supabase project
 - Get `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
 
-### 2. Push database schema
+### 2. Create the database schema
 ```bash
-npm run db:push
+npm run db:migrate                          # the reviewed SQL migrations in ./drizzle
+npm run admin:bootstrap -- you@example.com  # the platform super-admin
 ```
 
 ### 3. Set up Resend

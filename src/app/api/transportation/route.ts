@@ -1,146 +1,49 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { transportation, students } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
-import { requireTenantMember, requireRole, assertTenantResource } from "@/lib/api/auth";
+import { actorOf, requirePermission } from "@/lib/auth/context";
+import { readJson, reply, serverError } from "@/lib/api/reply";
+import { addTransport, listTransport, removeTransport, updateTransport } from "@/lib/school/transport";
 
+/** Bus records for the students the caller may see (all, their children, or themself). */
 export async function GET() {
   try {
-    const result = await requireTenantMember();
-    if (!result.ok) return result.response;
-
-    if (result.data.user.role === "admin") {
-      const rows = await db
-        .select()
-        .from(transportation)
-        .where(eq(transportation.tenantId, result.data.tenantId));
-      return NextResponse.json(rows);
-    }
-
-    const userId = result.data.userId;
-    const tenantId = result.data.tenantId;
-
-    const asParent = await db
-      .select()
-      .from(students)
-      .where(and(eq(students.parentId, userId), eq(students.tenantId, tenantId)));
-    const asStudent = await db
-      .select()
-      .from(students)
-      .where(and(eq(students.userId, userId), eq(students.tenantId, tenantId)));
-
-    const allStudents = [...asParent, ...asStudent];
-    const records = [];
-    for (const s of allStudents) {
-      const row = await db
-        .select()
-        .from(transportation)
-        .where(and(eq(transportation.studentId, s.id), eq(transportation.tenantId, tenantId)))
-        .limit(1);
-      if (row[0]) records.push(row[0]);
-    }
-    return NextResponse.json(records);
+    const auth = await requirePermission("transport:read");
+    if (!auth.ok) return auth.response;
+    return NextResponse.json(await listTransport(db, actorOf(auth.ctx), auth.scope));
   } catch (err) {
-    console.error("GET /api/transportation", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("GET /api/transportation", err);
   }
 }
 
+/** Body: { studentId, busNumber, route, driverName, driverPhone } */
 export async function POST(request: Request) {
   try {
-    const result = await requireRole(["admin", "staff"]);
-    if (!result.ok) return result.response;
-
-    const body = await request.json();
-    const { studentId, busNumber, route, driverName, driverPhone } = body;
-
-    if (!studentId || !busNumber?.trim() || !route?.trim() || !driverName?.trim() || !driverPhone?.trim()) {
-      return NextResponse.json(
-        { error: "All fields are required." },
-        { status: 400 },
-      );
-    }
-
-    const student = await db.select().from(students).where(eq(students.id, studentId)).limit(1);
-    const check = assertTenantResource(student[0], result.data.tenantId, "That student");
-    if (check instanceof NextResponse) return check;
-
-    const [{ id }] = await db
-      .insert(transportation)
-      .values({
-        studentId,
-        busNumber: busNumber.trim(),
-        route: route.trim(),
-        driverName: driverName.trim(),
-        driverPhone: driverPhone.trim(),
-        status: "at_school",
-        lastUpdated: Date.now(),
-        tenantId: result.data.tenantId,
-      })
-      .returning({ id: transportation.id });
-
-    return NextResponse.json({ id });
+    const auth = await requirePermission("transport:manage");
+    if (!auth.ok) return auth.response;
+    return reply(await addTransport(db, actorOf(auth.ctx), await readJson(request)), 201);
   } catch (err) {
-    console.error("POST /api/transportation", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("POST /api/transportation", err);
   }
 }
 
+/** Body: { id, status?, location?: { lat, lng }, busNumber?, route?, driverName?, driverPhone? } */
 export async function PATCH(request: Request) {
   try {
-    const result = await requireRole(["admin", "staff"]);
-    if (!result.ok) return result.response;
-
-    const body = await request.json();
-    const { id, status, location } = body;
-    if (!id || !status) {
-      return NextResponse.json({ error: "id and status are required." }, { status: 400 });
-    }
-
-    const validStatuses = ["at_school", "in_transit", "arrived", "delayed"];
-    if (!validStatuses.includes(status)) {
-      return NextResponse.json({ error: "Invalid status." }, { status: 400 });
-    }
-
-    const rows = await db.select().from(transportation).where(eq(transportation.id, id)).limit(1);
-    const check = assertTenantResource(rows[0], result.data.tenantId, "That transport record");
-    if (check instanceof NextResponse) return check;
-
-    await db
-      .update(transportation)
-      .set({
-        status,
-        location: location ?? rows[0].location,
-        lastUpdated: Date.now(),
-      })
-      .where(eq(transportation.id, id));
-
-    return NextResponse.json({ success: true });
+    const auth = await requirePermission("transport:manage");
+    if (!auth.ok) return auth.response;
+    return reply(await updateTransport(db, actorOf(auth.ctx), await readJson(request)));
   } catch (err) {
-    console.error("PATCH /api/transportation", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("PATCH /api/transportation", err);
   }
 }
 
+/** ?id=<transport record id> */
 export async function DELETE(request: Request) {
   try {
-    const result = await requireRole(["admin", "staff"]);
-    if (!result.ok) return result.response;
-
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get("id");
-    if (!id) {
-      return NextResponse.json({ error: "id is required." }, { status: 400 });
-    }
-
-    const rows = await db.select().from(transportation).where(eq(transportation.id, id)).limit(1);
-    const check = assertTenantResource(rows[0], result.data.tenantId, "That transport record");
-    if (check instanceof NextResponse) return check;
-
-    await db.delete(transportation).where(eq(transportation.id, id));
-    return NextResponse.json({ success: true });
+    const auth = await requirePermission("transport:manage");
+    if (!auth.ok) return auth.response;
+    return reply(await removeTransport(db, actorOf(auth.ctx), new URL(request.url).searchParams.get("id")));
   } catch (err) {
-    console.error("DELETE /api/transportation", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("DELETE /api/transportation", err);
   }
 }

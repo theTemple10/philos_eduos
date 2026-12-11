@@ -86,9 +86,11 @@ export function decideSettlement(
 }
 
 /**
- * New invoice balance after a settled payment. Mirrors the single SQL
- * UPDATE in settle.ts, which is what actually runs; kept here so the rule
- * is written down and tested.
+ * New invoice balance after a settled payment. Mirrors the SQL UPDATE in
+ * settle() in src/lib/school/payments.ts, which is what actually runs; kept
+ * here so the rule is written down and tested. (settle() flags a payment
+ * larger than the balance for review before it gets here, so the cap is a
+ * second line of defence.)
  */
 export function applyPaymentToInvoice(
   invoice: { amountKobo: number; paidAmountKobo: number },

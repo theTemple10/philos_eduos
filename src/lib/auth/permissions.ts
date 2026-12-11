@@ -7,7 +7,9 @@
  *
  * A grant has a SCOPE that narrows which records it reaches:
  * - "school"   every record in the caller's school
- * - "assigned" only classes/subjects in the teacher's teaching assignments
+ * - "assigned" only the teacher's classes: those in their teaching assignments
+ *              and their form class. Scores and subject comments are narrower
+ *              still: only the subjects they teach there.
  * - "children" only students the parent is a guardian of
  * - "self"     only the student themself, or rows the caller owns
  *
@@ -39,7 +41,8 @@ export const PERMISSIONS = [
   "students:read",
   "students:manage", // admit, edit, enrol, withdraw
   "guardians:manage", // link parents to children, invite parents
-  "credentials:manage", // issue/reset student passwords and PINs, unlock
+  "credentials:manage", // issue and reset student passwords and PINs
+  "credentials:unlock", // unlock a student locked out by wrong guesses
   // Teaching and learning
   "attendance:read",
   "attendance:write",
@@ -47,6 +50,7 @@ export const PERMISSIONS = [
   "scores:write",
   "comments:read",
   "comments:write", // draft and approve report comments
+  "results:release", // release a class's term results to parents and students
   "materials:read",
   "materials:write",
   // Money
@@ -82,6 +86,7 @@ export const ROLE_GRANTS: Record<SchoolRole, Grants> = {
     "students:manage": "school",
     "guardians:manage": "school",
     "credentials:manage": "school",
+    "credentials:unlock": "school",
     "attendance:read": "school",
     "announcements:read": "school",
     "announcements:write": "school",
@@ -111,6 +116,7 @@ export const ROLE_GRANTS: Record<SchoolRole, Grants> = {
     "comments:write": "assigned",
     "materials:read": "assigned",
     "materials:write": "assigned",
+    "credentials:unlock": "assigned", // their own classes' students
     "announcements:read": "school",
     "announcements:write": "assigned", // to their own classes
     "messages:send": "school",

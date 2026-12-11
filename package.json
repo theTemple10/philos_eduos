@@ -12,15 +12,16 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:db": "node --test --test-concurrency=1 \"src/**/*.dbtest.ts\"",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio",
+    "db:generate": "drizzle-kit generate --config drizzle.v2.config.ts",
+    "db:migrate": "drizzle-kit migrate --config drizzle.v2.config.ts",
+    "db:studio": "drizzle-kit studio --config drizzle.v2.config.ts",
     "db:v2:generate": "drizzle-kit generate --config drizzle.v2.config.ts",
     "db:rehearse": "node scripts/db-rehearse.mjs",
-    "storage:setup": "node --env-file=.env.local scripts/setup-storage.mjs"
+    "storage:setup": "node --env-file=.env.local scripts/setup-storage.mjs",
+    "admin:bootstrap": "node --env-file=.env.local scripts/bootstrap-super-admin.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.8.0",

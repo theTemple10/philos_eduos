@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 import { isSchoolRole, scopeFor, type Permission, type SchoolRole, type Scope } from "./permissions";
-import { CONTEXT_SQL, classScopeQuery, studentScopeQuery, type ScopeQuery } from "./scope-sql";
+import { CONTEXT_SQL, classScopeQuery, studentScopeQuery, type ScopeActor, type ScopeQuery } from "./scope-sql";
 
 /**
  * Server-side access checks for the v2 schema (M2, docs/m2-plan.md §4).
- * Not used by any route yet; routes move over in later M2 PRs.
+ * Routes move over to these in M2 step 2b, a group at a time.
  *
  * Rules:
  * - School and role always come from the session's ACTIVE membership,
@@ -22,6 +22,8 @@ export type SchoolContext = {
   schoolSlug: string;
   membershipId: string;
   role: SchoolRole;
+  /** A student who must replace the password or PIN they were issued before doing anything else. */
+  mustChangeSecret: boolean;
 };
 
 type Denied = { ok: false; response: NextResponse };
@@ -35,6 +37,9 @@ const forbidden = (message = "You don't have permission to do that."): Denied =>
   response: NextResponse.json({ error: message }, { status: 403 }),
 });
 
+/** Until a student replaces an issued secret, only changing it (PUT /api/credentials) is allowed. */
+const mustChangeFirst = () => forbidden("Choose your own password or PIN before you continue.");
+
 type ContextRow = {
   user_id: string;
   email: string;
@@ -44,6 +49,7 @@ type ContextRow = {
   school_id: string | null;
   school_slug: string | null;
   school_status: string | null;
+  must_change: boolean;
 };
 
 async function run(query: ScopeQuery | { text: string; params: string[] }) {
@@ -90,6 +96,7 @@ export async function requireSchoolContext(): Promise<{ ok: true; ctx: SchoolCon
       schoolSlug: row.school_slug ?? "",
       membershipId: row.membership_id,
       role: row.role,
+      mustChangeSecret: row.must_change,
     },
   };
 }
@@ -106,9 +113,33 @@ export async function requirePermission(
 ): Promise<{ ok: true; ctx: SchoolContext; scope: Scope } | Denied> {
   const result = await requireSchoolContext();
   if (!result.ok) return result;
+  if (result.ctx.mustChangeSecret) return mustChangeFirst();
   const scope = scopeFor(result.ctx.role, permission);
   if (!scope) return forbidden();
   return { ok: true, ctx: result.ctx, scope };
+}
+
+/**
+ * Like `requirePermission`, for reads several roles need for different
+ * reasons (e.g. the teacher list: staff, classes or assignments managers).
+ * Grants the first permission the caller holds, in the order given.
+ */
+export async function requireAnyPermission(
+  permissions: Permission[],
+): Promise<{ ok: true; ctx: SchoolContext; scope: Scope } | Denied> {
+  const result = await requireSchoolContext();
+  if (!result.ok) return result;
+  if (result.ctx.mustChangeSecret) return mustChangeFirst();
+  for (const permission of permissions) {
+    const scope = scopeFor(result.ctx.role, permission);
+    if (scope) return { ok: true, ctx: result.ctx, scope };
+  }
+  return forbidden();
+}
+
+/** The caller as the school data layer (src/lib/school) takes it. */
+export function actorOf(ctx: SchoolContext): ScopeActor & { email: string } {
+  return { schoolId: ctx.schoolId, userId: ctx.userId, membershipId: ctx.membershipId, email: ctx.email };
 }
 
 type Granted = { ctx: SchoolContext; scope: Scope };

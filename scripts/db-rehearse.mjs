@@ -10,7 +10,8 @@
  * Steps:
  *   1. Wipe the local database; add a stub `auth.users` (Supabase has the real one).
  *   2. Recreate the v1 schema and test-sized data like production's.
- *   3. Apply drizzle/ migrations (0000 drop v1, 0001 v2, 0002 auth FK + RLS).
+ *   3. Apply drizzle/ migrations (0000 drop v1, 0001 v2, 0002 auth FK + RLS, 0003 result releases,
+ *      0004 class announcements).
  *   4. Apply them again: must be a no-op.
  *   5. Check the rules the app will rely on (each inside a rolled-back transaction).
  *   6. Prove the 0000 guard refuses to drop real-looking data.
@@ -41,6 +42,9 @@ function drizzle(args) {
     env: { ...process.env, DATABASE_URL: URL_ },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    // On Windows npx is npx.cmd, which Node only runs through a shell.
+    // The arguments are fixed strings and the local URL, so a shell is safe here.
+    shell: process.platform === "win32",
   });
 }
 
@@ -100,7 +104,7 @@ try {
   // 4: idempotent
   drizzle(["migrate", "--config=drizzle.v2.config.ts"]);
   const [{ n: applied }] = await sql`select count(*)::int n from public.__migrations`;
-  ok(applied === 3, `re-running migrate is a no-op (${applied} migrations recorded)`);
+  ok(applied === 6, `re-running migrate is a no-op (${applied} migrations recorded)`);
 
   // 5: rules
   const u1 = randomUUID(), u2 = randomUUID();
@@ -141,6 +145,8 @@ try {
   const [stu] = await sql`insert into students (school_id, admission_no, first_name, last_name) values (${s.id}, 'GF/2026/001', 'Adaeze', 'Okafor') returning id`;
   await rejects("duplicate admission number in a school", (tx) => tx`insert into students (school_id, admission_no, first_name, last_name) values (${s.id}, 'gf/2026/001', 'B', 'C')`);
   await accepts("same admission number in another school", (tx) => tx`insert into students (school_id, admission_no, first_name, last_name) values (${s2.id}, 'GF/2026/001', 'B', 'C')`);
+  await rejects("student login without a secret hash", (tx) => tx`insert into student_credentials (student_id, kind) values (${stu.id}, 'pin')`);
+  await rejects("student login of an unknown kind", (tx) => tx`insert into student_credentials (student_id, kind, secret_hash) values (${stu.id}, 'fingerprint', 'scrypt$x')`);
   await sql`insert into enrollments (school_id, student_id, class_id, session_id) values (${s.id}, ${stu.id}, ${cls.id}, ${sess.id})`;
   await rejects("two classes for one student in one session", (tx) => tx`insert into enrollments (school_id, student_id, class_id, session_id) values (${s.id}, ${stu.id}, ${cls.id}, ${sess.id})`);
   await rejects("deleting a class that has enrolments", (tx) => tx`delete from classes where id = ${cls.id}`);

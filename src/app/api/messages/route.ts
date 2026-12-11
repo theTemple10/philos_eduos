@@ -1,115 +1,46 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { messages } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
-import { requireTenantMember, assertTenantResource } from "@/lib/api/auth";
+import { actorOf, requirePermission } from "@/lib/auth/context";
+import { readJson, reply, serverError } from "@/lib/api/reply";
+import { listContacts, listMessages, markRead, sendMessage, unreadCount } from "@/lib/school/messages";
 
+/**
+ * ?unreadCount=true  { count }
+ * ?contacts=true     the people the caller may message
+ * otherwise          the caller's sent and received messages, newest first
+ */
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const unreadCountOnly = searchParams.get("unreadCount") === "true";
-
-    const result = await requireTenantMember();
-    if (!result.ok) return result.response;
-
-    const userId = result.data.userId;
-
-    if (unreadCountOnly) {
-      const unread = await db
-        .select()
-        .from(messages)
-        .where(and(eq(messages.receiverId, userId), eq(messages.read, false)));
-      return NextResponse.json({ count: unread.length });
-    }
-
-    const sent = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.senderId, userId));
-    const received = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.receiverId, userId));
-
-    const all = [...sent, ...received].sort((a, b) => b.createdAt - a.createdAt);
-    return NextResponse.json(all);
+    const auth = await requirePermission("messages:send");
+    if (!auth.ok) return auth.response;
+    const q = new URL(request.url).searchParams;
+    const actor = actorOf(auth.ctx);
+    if (q.get("unreadCount") === "true") return NextResponse.json(await unreadCount(db, actor));
+    if (q.get("contacts") === "true") return NextResponse.json(await listContacts(db, actor, auth.ctx.role));
+    return NextResponse.json(await listMessages(db, actor));
   } catch (err) {
-    console.error("GET /api/messages", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("GET /api/messages", err);
   }
 }
 
+/** Body: { recipientId, body }. Parents and students may message staff only. */
 export async function POST(request: Request) {
   try {
-    const result = await requireTenantMember();
-    if (!result.ok) return result.response;
-
-    const body = await request.json();
-    const { receiverId, content } = body;
-
-    if (!receiverId || !content?.trim()) {
-      return NextResponse.json(
-        { error: "receiverId and content are required." },
-        { status: 400 },
-      );
-    }
-    if (receiverId === result.data.userId) {
-      return NextResponse.json(
-        { error: "You can't message yourself." },
-        { status: 400 },
-      );
-    }
-
-    const { users } = await import("@/lib/db/schema");
-    const receiver = await db.select().from(users).where(eq(users.id, receiverId)).limit(1);
-    const check = assertTenantResource(receiver[0], result.data.tenantId, "That recipient");
-    if (check instanceof NextResponse) return check;
-
-    const [{ id }] = await db
-      .insert(messages)
-      .values({
-        senderId: result.data.userId,
-        receiverId,
-        content: content.trim(),
-        read: false,
-        createdAt: Date.now(),
-        tenantId: result.data.tenantId,
-      })
-      .returning({ id: messages.id });
-
-    return NextResponse.json({ id });
+    const auth = await requirePermission("messages:send");
+    if (!auth.ok) return auth.response;
+    return reply(await sendMessage(db, actorOf(auth.ctx), auth.ctx.role, await readJson(request)), 201);
   } catch (err) {
-    console.error("POST /api/messages", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("POST /api/messages", err);
   }
 }
 
+/** Body: { id }. Marks a message you received as read. */
 export async function PATCH(request: Request) {
   try {
-    const result = await requireTenantMember();
-    if (!result.ok) return result.response;
-
-    const body = await request.json();
-    const { id } = body;
-    if (!id) {
-      return NextResponse.json({ error: "id is required." }, { status: 400 });
-    }
-
-    const rows = await db.select().from(messages).where(eq(messages.id, id)).limit(1);
-    const check = assertTenantResource(rows[0], result.data.tenantId, "That message");
-    if (check instanceof NextResponse) return check;
-
-    if (rows[0].receiverId !== result.data.userId) {
-      return NextResponse.json(
-        { error: "You can only mark your own messages as read." },
-        { status: 403 },
-      );
-    }
-
-    await db.update(messages).set({ read: true }).where(eq(messages.id, id));
-    return NextResponse.json({ success: true });
+    const auth = await requirePermission("messages:send");
+    if (!auth.ok) return auth.response;
+    return reply(await markRead(db, actorOf(auth.ctx), await readJson(request)));
   } catch (err) {
-    console.error("PATCH /api/messages", err);
-    return NextResponse.json({ error: "Internal server error." }, { status: 500 });
+    return serverError("PATCH /api/messages", err);
   }
 }

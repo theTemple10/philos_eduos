@@ -24,9 +24,9 @@ test("school admin holds everything school-wide, but doesn't pay fees as a paren
   }
 });
 
-test("only the school admin configures the school and appoints staff", () => {
+test("only the school admin configures the school, appoints staff and releases results", () => {
   for (const role of SCHOOL_ROLES) {
-    for (const p of ["school:configure", "staff:manage", "sessions:manage", "subjects:manage", "assignments:manage", "audit:read"] as const) {
+    for (const p of ["school:configure", "staff:manage", "sessions:manage", "subjects:manage", "assignments:manage", "audit:read", "results:release"] as const) {
       assert.equal(can(role, p), role === "school_admin", `${role} / ${p}`);
     }
   }
@@ -79,6 +79,13 @@ test("parents reach only their children, students only themselves, read-only", (
     if (ps && p !== "announcements:read" && p !== "messages:send") assert.equal(ps, "children", `parent ${p}`);
     const ss = scopeFor("student", p);
     if (ss && p !== "announcements:read" && p !== "messages:send") assert.equal(ss, "self", `student ${p}`);
+  }
+});
+
+test("a locked-out student can be unlocked by the admin, the registrar, or their own teachers", () => {
+  for (const role of SCHOOL_ROLES) {
+    const expected = role === "school_admin" || role === "registrar" ? "school" : role === "teacher" ? "assigned" : null;
+    assert.equal(scopeFor(role, "credentials:unlock"), expected, role);
   }
 });
 

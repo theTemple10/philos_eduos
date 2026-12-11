@@ -32,11 +32,23 @@ cp .env.example .env.local
 # Use a Supabase pooler URI. The app disables prepared statements for
 # compatibility with transaction pooler connections.
 
-# Push the Drizzle schema to your Supabase Postgres database
-npm run db:push
+# Create the database: applies the reviewed SQL migrations in ./drizzle, in order
+npm run db:migrate
+
+# Make yourself the platform super-admin (once; no email is sent)
+npm run admin:bootstrap -- you@example.com
 ```
 
-This creates all 19 tables (users, tenants, students, teachers, classes, attendance, grades, etc.).
+This creates the v2 schema (schools, memberships, sessions and terms,
+classes, students, scores, fees and more) with Row Level Security on every
+table and an append-only audit log. See `drizzle/README.md`.
+
+Run migrations over Supabase's **session** pooler (the pooler host on port
+5432): the transaction pooler (6543) is for the running app. Never use
+`drizzle-kit push`; schema changes are SQL migrations reviewed in PRs.
+
+Then sign in at `/auth` with that email, open `/admin`, create a school and
+invite its first school admin. Everyone else joins by invite.
 
 ## 3. Configure Sign-in Email
 
@@ -201,8 +213,9 @@ Drive links rather than uploads.
 ```bash
 npm install
 cp .env.example .env.local
-# Fill in .env.local with your credentials
-npm run db:push
+# Fill in .env.local with your credentials (use a development Supabase project)
+npm run db:migrate
+npm run admin:bootstrap -- you@example.com
 npm run dev
 ```
 
@@ -222,4 +235,4 @@ Open [http://localhost:3000](http://localhost:3000).
 - **Sign-in link opens `localhost`**: the Supabase **Site URL** is still the default. Set it as in section 5, then request a new link (old emails keep the old URL).
 - **Link says it expired, or lands back on `/auth`**: links are single-use and short-lived, and with the default template they must be opened in the browser that requested them. Request a new one.
 - **Database connection errors**: Use the pooler URL (port 6543), not the direct connection (port 5432). The pooler is designed for serverless environments.
-- **`npm run db:push` fails**: Verify `DATABASE_URL` uses the correct password and pooler endpoint.
+- **`npm run db:migrate` fails**: Verify `DATABASE_URL` uses the correct password and the session pooler (port 5432). If `0000_reset_v1` refuses to run, the old v1 tables hold real-looking data: write a data migration instead of forcing it.

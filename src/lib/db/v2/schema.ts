@@ -33,7 +33,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { SCHOOL_ROLES } from "../../auth/permissions";
+import { SCHOOL_ROLES } from "../../auth/permissions.ts";
 
 // ---------------------------------------------------------------------------
 // Value lists
@@ -41,7 +41,7 @@ import { SCHOOL_ROLES } from "../../auth/permissions";
 
 export const PLATFORM_ROLES = ["super_admin"] as const;
 // School roles are defined once, with their permissions.
-export { SCHOOL_ROLES, type SchoolRole } from "../../auth/permissions";
+export { SCHOOL_ROLES, type SchoolRole } from "../../auth/permissions.ts";
 export const CURRICULA = ["waec_neco", "cambridge", "ib", "american"] as const;
 
 const MEMBERSHIP_STATUSES = ["active", "suspended", "left"] as const;
@@ -304,8 +304,10 @@ export const students = pgTable(
 );
 
 /**
- * Sign-in policy for a student's login (#28). The secret itself lives in
- * Supabase Auth, never here.
+ * A student's password or PIN and its lockout state (#28). Only a hash is
+ * kept, here rather than in Supabase Auth: the student's Supabase user has
+ * no password at all, so the lockout below can't be sidestepped by signing
+ * in to Supabase directly (src/lib/school/credentials.ts).
  */
 export const studentCredentials = pgTable(
   "student_credentials",
@@ -314,6 +316,8 @@ export const studentCredentials = pgTable(
       .primaryKey()
       .references(() => students.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
+    /** scrypt hash of the password or PIN (src/lib/auth/secret.ts). Never the secret itself. */
+    secretHash: text("secret_hash").notNull(),
     mustChange: boolean("must_change").notNull().default(true),
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
@@ -442,6 +446,32 @@ export const attendance = pgTable(
     check("attendance_status_ck", oneOf(t.status, ATTENDANCE_STATUSES)),
   ],
 );
+
+/**
+ * A class's results for a term, released to parents and students (owner
+ * decision, 2026-12-11). Until then they see none of that term's scores or
+ * comments; staff see them as entered. While released, scores and comments
+ * for that class and term are frozen: the admin withdraws the release to
+ * correct one. Both steps are audited.
+ */
+export const resultReleases = pgTable(
+  "result_releases",
+  {
+    schoolId: schoolId(),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "cascade" }),
+    termId: uuid("term_id")
+      .notNull()
+      .references(() => terms.id, { onDelete: "cascade" }),
+    releasedBy: uuid("released_by").references(() => users.id, { onDelete: "set null" }),
+    releasedAt: timestamp("released_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.classId, t.termId] }),
+    index("result_releases_school_term_idx").on(t.schoolId, t.termId),
+  ],
+).enableRLS();
 
 export const reportComments = pgTable(
   "report_comments",
@@ -603,11 +633,14 @@ export const announcements = pgTable(
     title: text("title").notNull(),
     body: text("body").notNull(),
     audience: text("audience").notNull().default("all"),
+    /** null = the whole school; otherwise one class (a teacher's announcements). */
+    classId: uuid("class_id").references(() => classes.id, { onDelete: "cascade" }),
     authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
     index("announcements_school_created_idx").on(t.schoolId, t.createdAt),
+    index("announcements_class_idx").on(t.classId),
     check("announcements_audience_ck", oneOf(t.audience, AUDIENCES)),
   ],
 );

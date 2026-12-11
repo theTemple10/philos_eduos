@@ -14,7 +14,7 @@ import { rows, type Db, type Result } from "./common.ts";
 import { myResults, saveScores, scoreSheet, studentResults } from "./scores.ts";
 import { listReleases, releaseResults, withdrawRelease } from "./results.ts";
 import { markAttendance, register, studentAttendance } from "./attendance.ts";
-import { approveComment, deleteComment, draftWithAI, listComments, saveDraft, updateDraft, type Drafter } from "./comments.ts";
+import { approveComment, deleteComment, draftWithAI, listComments, reopenComment, saveDraft, updateDraft, type Drafter } from "./comments.ts";
 import { createTask, deleteTask, listTasks, updateTask } from "./tasks.ts";
 
 let db: Db;
@@ -212,11 +212,53 @@ test("comments: families get only approved text, and only once released", async 
 test("comments: AI drafts are stored as drafts with the model; drafter errors pass through", async () => {
   let asked: Parameters<Drafter>[0] | null = null;
   const fake: Drafter = async (input) => { asked = input; return { ok: true, draft: "Ada has made steady progress.", model: "test-model" }; };
-  const c = data(await draftWithAI(db, s.teacher, "assigned", { studentId: s.ada, subjectId: s.maths, termId: term1, rawNotes: "steady" }, fake));
+  // Ada's general comment was deleted above, so this starts a fresh one.
+  const c = data(await draftWithAI(db, s.teacher, "assigned", { studentId: s.ada, termId: term1, rawNotes: "steady" }, fake));
   assert.deepEqual([c.status, c.model, c.draft], ["draft", "test-model", "Ada has made steady progress."]);
-  assert.deepEqual([asked!.studentName, asked!.subject, asked!.term], ["Ada Obi", "Mathematics", "First term, 2026/2027"]);
+  assert.deepEqual([asked!.studentName, asked!.subject, asked!.term], ["Ada Obi", "General", "First term, 2026/2027"]);
   const down: Drafter = async () => ({ ok: false, status: 503, error: "AI drafting is not switched on." });
-  assert.equal(status(await draftWithAI(db, s.teacher, "assigned", { studentId: s.ada, subjectId: s.maths, termId: term1, rawNotes: "x" }, down)), 503);
+  assert.equal(status(await draftWithAI(db, s.teacher, "assigned", { studentId: s.ada, termId: term1, rawNotes: "x" }, down)), 503);
+
+  // Maths is approved: no AI call is spent on it.
+  asked = null;
+  assert.equal(status(await draftWithAI(db, s.teacher, "assigned", { studentId: s.ada, subjectId: s.maths, termId: term1, rawNotes: "x" }, fake)), 409);
+  assert.equal(asked, null);
+});
+
+test("comments: one per student, subject and term; saving again replaces the draft", async () => {
+  const key = { studentId: s.ada, termId: term1 };
+  const first = data(await saveDraft(db, s.teacher, "assigned", { ...key, draft: "A cheerful member of the class." }));
+  const again = data(await saveDraft(db, s.teacher, "assigned", { ...key, draft: "A cheerful, helpful member of the class." }));
+  assert.equal(again.id, first.id);
+  assert.deepEqual([again.draft, again.model], ["A cheerful, helpful member of the class.", "manual"]);
+
+  // Two saves at once still make one comment.
+  await Promise.all([
+    saveDraft(db, s.teacher, "assigned", { ...key, draft: "Version one of the comment." }),
+    saveDraft(db, s.teacher, "assigned", { ...key, draft: "Version two of the comment." }),
+  ]);
+  const [{ n }] = await rows<{ n: number }>(db, sql`
+    select count(*)::int as n from report_comments where student_id = ${s.ada} and term_id = ${term1} and subject_id is null`);
+  assert.equal(n, 1);
+
+  // Approved maths can't take a new draft.
+  assert.equal(status(await saveDraft(db, s.teacher, "assigned", { ...key, subjectId: s.maths, draft: "Another go at maths." })), 409);
+});
+
+test("comments: reopening turns an approved comment back into a draft, but not once released", async () => {
+  const [maths] = (data(await listComments(db, s.teacher, "assigned", { termId: term1 })) as { id: string; subjectName: string | null; status: string }[])
+    .filter((c) => c.subjectName === "Mathematics");
+  assert.equal(maths.status, "approved");
+  assert.equal(status(await reopenComment(db, s.teacher2, "assigned", { id: maths.id })), 404);
+
+  data(await releaseResults(db, s.admin, { classId: s.jss1, termId: term1 }));
+  assert.equal(status(await reopenComment(db, s.teacher, "assigned", { id: maths.id })), 409);
+  data(await withdrawRelease(db, s.admin, { classId: s.jss1, termId: term1 }));
+
+  const reopened = data(await reopenComment(db, s.teacher, "assigned", { id: maths.id }));
+  assert.deepEqual([reopened.status, reopened.draft, reopened.finalText, reopened.approvedAt], ["draft", "Ada works carefully and checks her answers.", null, null]);
+  assert.equal(status(await reopenComment(db, s.teacher, "assigned", { id: maths.id })), 409);
+  data(await updateDraft(db, s.teacher, "assigned", { id: maths.id, draft: "Ada works carefully and always checks her answers." }));
 });
 
 // ---------------------------------------------------------------- tasks

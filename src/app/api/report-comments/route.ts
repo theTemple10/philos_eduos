@@ -9,6 +9,7 @@ import {
   deleteComment,
   draftWithAI,
   listComments,
+  reopenComment,
   saveDraft,
   updateDraft,
 } from "@/lib/school/comments";
@@ -47,6 +48,8 @@ export async function POST(request: Request) {
         return reply(await updateDraft(db, actor, auth.scope, body));
       case REPORT_COMMENT_ACTIONS.approve:
         return reply(await approveComment(db, actor, auth.scope, body));
+      case REPORT_COMMENT_ACTIONS.reopen:
+        return reply(await reopenComment(db, actor, auth.scope, body));
       case REPORT_COMMENT_ACTIONS.delete:
         return reply(await deleteComment(db, actor, auth.scope, body));
       case REPORT_COMMENT_ACTIONS.draftWithAI:

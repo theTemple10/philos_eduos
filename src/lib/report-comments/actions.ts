@@ -9,6 +9,7 @@ export const REPORT_COMMENT_ACTIONS = {
   saveDraft: "saveDraft",
   updateDraft: "updateDraft",
   approve: "approve",
+  reopen: "reopen",
   delete: "delete",
   draftWithAI: "draftWithAI",
 } as const;

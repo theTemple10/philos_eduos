@@ -167,7 +167,56 @@ async function getComment(db: Db, actor: Actor, id: string): Promise<CommentView
   return toView(row);
 }
 
-/** Body: { studentId, subjectId?, termId, draft, rawNotes?, scores? } */
+const ALREADY_APPROVED =
+  "This comment is already approved. Reopen it to make changes.";
+
+type Key = { studentId: string; subjectId: string | null; termId: string };
+
+/** The comment already written for this student, subject (or general) and term, if any. */
+async function existing(db: Db, key: Key): Promise<{ id: string; status: string } | null> {
+  const [found] = await rows<{ id: string; status: string }>(db, sql`
+    select id, status from report_comments
+     where student_id = ${key.studentId} and term_id = ${key.termId}
+       and subject_id is not distinct from ${key.subjectId}
+     order by created_at desc limit 1`);
+  return found ?? null;
+}
+
+/**
+ * One comment per student, subject (or general) and term: write the draft
+ * into the existing one, or create it. Serialised per key, so two saves at
+ * once can't make two comments. Refused once the comment is approved.
+ */
+async function putDraft(
+  db: Db,
+  actor: Actor,
+  key: Key,
+  fields: { draft: string; rawNotes: string; scores: ScoresInput; model: string },
+): Promise<Result<string>> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`report_comment:${key.studentId}:${key.subjectId ?? "general"}:${key.termId}`}, 0))`);
+    const found = await existing(tx, key);
+    if (found?.status === "approved") return fail(409, ALREADY_APPROVED);
+    const scores = fields.scores ? JSON.stringify(fields.scores) : null;
+    if (found) {
+      await tx.execute(sql`update report_comments
+                              set draft = ${fields.draft}, raw_notes = ${fields.rawNotes}, scores = ${scores}::jsonb, model = ${fields.model}
+                            where id = ${found.id}`);
+      return ok(found.id);
+    }
+    const [created] = await rows<{ id: string }>(tx, sql`
+      insert into report_comments (school_id, student_id, subject_id, term_id, raw_notes, scores, draft, model, created_by)
+      values (${actor.schoolId}, ${key.studentId}, ${key.subjectId}, ${key.termId}, ${fields.rawNotes}, ${scores}::jsonb,
+              ${fields.draft}, ${fields.model}, ${actor.userId})
+      returning id`);
+    return ok(created.id);
+  });
+}
+
+/**
+ * Body: { studentId, subjectId?, termId, draft, rawNotes?, scores? }.
+ * Replaces the draft if this comment already has one.
+ */
 export function saveDraft(db: Db, actor: Actor, scope: Scope, input: unknown): Promise<Result<CommentView>> {
   return run(async () => {
     const body = asBody(input);
@@ -180,14 +229,8 @@ export function saveDraft(db: Db, actor: Actor, scope: Scope, input: unknown): P
     const w = await writable(db, actor, scope, studentId, subjectId, termId);
     if ("problem" in w) return w.problem!;
     if (w.frozen) return fail(409, FROZEN);
-    const [created] = await rows<{ id: string }>(
-      db,
-      sql`insert into report_comments (school_id, student_id, subject_id, term_id, raw_notes, scores, draft, model, created_by)
-          values (${actor.schoolId}, ${studentId}, ${subjectId}, ${termId}, ${rawNotes}, ${scores ? JSON.stringify(scores) : null}::jsonb,
-                  ${draft}, 'manual', ${actor.userId})
-          returning id`,
-    );
-    return ok(await getComment(db, actor, created.id));
+    const put = await putDraft(db, actor, { studentId, subjectId, termId }, { draft, rawNotes, scores, model: "manual" });
+    return put.ok ? ok(await getComment(db, actor, put.data)) : put;
   });
 }
 
@@ -199,7 +242,7 @@ export function updateDraft(db: Db, actor: Actor, scope: Scope, input: unknown):
     const draft = readText(body, "draft", { required: true, max: 2000 })!;
     const e = await editable(db, actor, scope, id);
     if ("problem" in e) return e.problem!;
-    if (e.rc.status === "approved") return fail(409, "That comment is already approved and can't be edited.");
+    if (e.rc.status === "approved") return fail(409, ALREADY_APPROVED);
     await db.execute(sql`update report_comments set draft = ${draft} where id = ${id}`);
     return ok(await getComment(db, actor, id));
   });
@@ -217,6 +260,24 @@ export function approveComment(db: Db, actor: Actor, scope: Scope, input: unknow
     if (e.rc.status === "approved") return fail(409, "That comment is already approved.");
     await db.execute(sql`update report_comments
                             set final_text = ${finalText}, status = 'approved', approved_by = ${actor.userId}, approved_at = now()
+                          where id = ${id}`);
+    return ok(await getComment(db, actor, id));
+  });
+}
+
+/**
+ * Body: { id }. Turns an approved comment back into a draft (its approved
+ * text becomes the draft) so it can be corrected. Not once released.
+ */
+export function reopenComment(db: Db, actor: Actor, scope: Scope, input: unknown): Promise<Result<CommentView>> {
+  return run(async () => {
+    const id = readUuid(asBody(input), "id", { required: true })!;
+    const e = await editable(db, actor, scope, id);
+    if ("problem" in e) return e.problem!;
+    if (e.rc.status !== "approved") return fail(409, "That comment is still a draft.");
+    await db.execute(sql`update report_comments
+                            set status = 'draft', draft = coalesce(final_text, draft), final_text = null,
+                                approved_by = null, approved_at = null
                           where id = ${id}`);
     return ok(await getComment(db, actor, id));
   });
@@ -241,7 +302,11 @@ export type Drafter = (input: {
   scores?: { subject: string; score: number; max: number }[];
 }) => Promise<{ ok: true; draft: string; model: string } | { ok: false; status: number; error: string }>;
 
-/** Body: { studentId, subjectId?, termId, rawNotes, scores? }. The draft still needs the teacher's approval. */
+/**
+ * Body: { studentId, subjectId?, termId, rawNotes, scores? }. Replaces the
+ * draft if this comment already has one. The draft still needs the
+ * teacher's approval.
+ */
 export function draftWithAI(db: Db, actor: Actor, scope: Scope, input: unknown, drafter: Drafter): Promise<Result<CommentView>> {
   return run(async () => {
     const body = asBody(input);
@@ -253,6 +318,8 @@ export function draftWithAI(db: Db, actor: Actor, scope: Scope, input: unknown, 
     const w = await writable(db, actor, scope, studentId, subjectId, termId);
     if ("problem" in w) return w.problem!;
     if (w.frozen) return fail(409, FROZEN);
+    // Don't spend an AI call on a comment that can't take a new draft.
+    if ((await existing(db, { studentId, subjectId, termId }))?.status === "approved") return fail(409, ALREADY_APPROVED);
 
     const ai = await drafter({
       studentName: w.target.name,
@@ -265,13 +332,7 @@ export function draftWithAI(db: Db, actor: Actor, scope: Scope, input: unknown, 
       const passThrough = [422, 429, 502, 503] as const;
       return fail((passThrough as readonly number[]).includes(ai.status) ? (ai.status as (typeof passThrough)[number]) : 502, ai.error);
     }
-    const [created] = await rows<{ id: string }>(
-      db,
-      sql`insert into report_comments (school_id, student_id, subject_id, term_id, raw_notes, scores, draft, model, created_by)
-          values (${actor.schoolId}, ${studentId}, ${subjectId}, ${termId}, ${rawNotes}, ${scores ? JSON.stringify(scores) : null}::jsonb,
-                  ${ai.draft}, ${ai.model}, ${actor.userId})
-          returning id`,
-    );
-    return ok(await getComment(db, actor, created.id));
+    const put = await putDraft(db, actor, { studentId, subjectId, termId }, { draft: ai.draft, rawNotes, scores, model: ai.model });
+    return put.ok ? ok(await getComment(db, actor, put.data)) : put;
   });
 }

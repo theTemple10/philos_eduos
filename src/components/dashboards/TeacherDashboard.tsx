@@ -1,19 +1,22 @@
 "use client";
 
 /**
- * The teacher's dashboard (M2 step 5): their classes and subjects, score
- * sheets by assessment component, and the class register. Reach is the
+ * The teacher's dashboard (M2 step 5): their classes and subjects, the
+ * class register, score sheets by assessment component, report comments
+ * and study materials. Reach is the
  * teacher's "assigned" scope: classes they teach a subject in, and their
  * form class (src/lib/auth/permissions.ts).
  */
 import { useState } from "react";
-import { BookOpen, ClipboardCheck, GraduationCap, LayoutDashboard } from "lucide-react";
+import { BookOpen, ClipboardCheck, FileText, GraduationCap, LayoutDashboard, MessageSquareText } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
 import DashboardShell from "./DashboardShell";
 import ScoresSection from "@/components/teacher/ScoresSection";
 import AttendanceSection from "@/components/teacher/AttendanceSection";
+import CommentsSection from "@/components/teacher/CommentsSection";
+import MaterialsSection from "@/components/teacher/MaterialsSection";
 import { todayLocal, useTeaching } from "@/components/teacher/use-teaching";
 import { Badge, Loading, Panel, SectionHeader } from "@/components/school-admin/kit";
 
@@ -21,6 +24,8 @@ const SECTIONS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "attendance", label: "Attendance", icon: ClipboardCheck },
   { id: "scores", label: "Score sheets", icon: GraduationCap },
+  { id: "comments", label: "Report comments", icon: MessageSquareText },
+  { id: "materials", label: "Study materials", icon: FileText },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -34,6 +39,8 @@ export default function TeacherDashboard() {
       {active === "overview" && <Overview openRegister={openRegister} openScores={() => setActive("scores")} />}
       {active === "attendance" && <AttendanceSection initialClassId={registerClass} />}
       {active === "scores" && <ScoresSection />}
+      {active === "comments" && <CommentsSection />}
+      {active === "materials" && <MaterialsSection />}
     </DashboardShell>
   );
 }

@@ -443,6 +443,32 @@ export const attendance = pgTable(
   ],
 );
 
+/**
+ * A class's results for a term, released to parents and students (owner
+ * decision, 2026-12-11). Until then they see none of that term's scores or
+ * comments; staff see them as entered. While released, scores and comments
+ * for that class and term are frozen: the admin withdraws the release to
+ * correct one. Both steps are audited.
+ */
+export const resultReleases = pgTable(
+  "result_releases",
+  {
+    schoolId: schoolId(),
+    classId: uuid("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "cascade" }),
+    termId: uuid("term_id")
+      .notNull()
+      .references(() => terms.id, { onDelete: "cascade" }),
+    releasedBy: uuid("released_by").references(() => users.id, { onDelete: "set null" }),
+    releasedAt: timestamp("released_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.classId, t.termId] }),
+    index("result_releases_school_term_idx").on(t.schoolId, t.termId),
+  ],
+).enableRLS();
+
 export const reportComments = pgTable(
   "report_comments",
   {

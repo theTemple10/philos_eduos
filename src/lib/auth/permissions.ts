@@ -47,6 +47,7 @@ export const PERMISSIONS = [
   "scores:write",
   "comments:read",
   "comments:write", // draft and approve report comments
+  "results:release", // release a class's term results to parents and students
   "materials:read",
   "materials:write",
   // Money

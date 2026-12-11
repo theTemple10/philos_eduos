@@ -28,16 +28,30 @@ import {
   UserPlus,
   Wallet,
   Megaphone,
+  Users,
+  Library,
+  CalendarRange,
+  ClipboardCheck,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/BrandLogo";
+import StaffSection from "@/components/school-admin/StaffSection";
+import TeachingSection from "@/components/school-admin/TeachingSection";
+import ClassesSection from "@/components/school-admin/ClassesSection";
+import SubjectsSection from "@/components/school-admin/SubjectsSection";
+import SessionsSection from "@/components/school-admin/SessionsSection";
+import GradingSection from "@/components/school-admin/GradingSection";
 
 const SECTIONS = [
   { id: "overview", label: "School Overview", icon: LayoutDashboard },
   { id: "students", label: "Students", icon: GraduationCap },
-  { id: "teachers", label: "Teachers", icon: BookOpen },
+  { id: "staff", label: "Staff", icon: Users },
+  { id: "teaching", label: "Teaching", icon: BookOpen },
   { id: "classes", label: "Classes", icon: School },
+  { id: "subjects", label: "Subjects", icon: Library },
+  { id: "sessions", label: "Sessions & Terms", icon: CalendarRange },
+  { id: "grading", label: "Grading", icon: ClipboardCheck },
   { id: "invites", label: "Invites", icon: UserPlus },
   { id: "fees", label: "Fees & Invoices", icon: Wallet },
   { id: "announcements", label: "Announcements", icon: Megaphone },
@@ -263,8 +277,12 @@ export default function SchoolAdminDashboard() {
         <div className="p-8 max-w-[1400px]">
           {activeSection === "overview" && <OverviewSection tenant={tenant} />}
           {activeSection === "students" && <StudentsSection />}
-          {activeSection === "teachers" && <TeachersSection onInvite={() => setActiveSection("invites")} />}
+          {activeSection === "staff" && <StaffSection onInvite={() => setActiveSection("invites")} />}
+          {activeSection === "teaching" && <TeachingSection onInvite={() => setActiveSection("invites")} />}
           {activeSection === "classes" && <ClassesSection />}
+          {activeSection === "subjects" && <SubjectsSection />}
+          {activeSection === "sessions" && <SessionsSection />}
+          {activeSection === "grading" && <GradingSection />}
           {activeSection === "invites" && <InvitesSection />}
           {activeSection === "fees" && <FeesSection />}
           {activeSection === "announcements" && <AnnouncementsSection />}
@@ -402,134 +420,6 @@ function StudentsSection() {
                 </tr>
               ))}
               {(students ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No students yet. Add your first student to get started.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-function TeachersSection({ onInvite }: { onInvite: () => void }) {
-  const { data: teachers, isLoading: teachersLoading, refetch: refetchTeachers } = useTeachers();
-  const handleDelete = async (id: string) => { try { await apiDelete("/api/teachers", { id }); toast.success("Teacher removed"); refetchTeachers(); } catch (err) { toast.error(err instanceof Error ? err.message : "Failed to delete teacher"); } };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-8">
-        <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Teachers</h1><p className="text-slate-500 font-medium">Manage teaching staff and their class assignments.</p></div>
-        <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={onInvite}><UserPlus className="w-4 h-4" /> Invite a Teacher</Button>
-      </div>
-      {teachersLoading && <div className="animate-pulse text-slate-500 font-medium">Loading teachers\u2026</div>}
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/50">
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pl-6">Teacher</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Subject</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Department</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Classes</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Hired</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6 text-right">Actions</th>
-            </tr></thead>
-            <tbody>
-              {(teachers ?? []).map((teacher: any) => (
-                <tr key={teacher.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                  <td className="p-4 pl-6"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[11px] font-bold border border-slate-200">{teacher.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2)}</div><span className="text-sm font-semibold text-slate-800">{teacher.name}</span></div></td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{teacher.subject || "\u2014"}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{teacher.department || "\u2014"}</td>
-                  <td className="p-4 text-sm font-medium text-slate-700">{teacher.classes.length}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{formatDate(teacher.hireDate)}</td>
-                  <td className="p-4 pr-6 text-right"><Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={() => handleDelete(teacher.id)}><Trash2 className="w-4 h-4" /></Button></td>
-                </tr>
-              ))}
-              {(teachers ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No teachers yet. Invite your first teacher to get started.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-function ClassesSection() {
-  const { data: classes, isLoading: classesLoading, refetch: refetchClasses } = useClasses();
-  const { data: students } = useStudents();
-  const { data: teachers } = useTeachers();
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState("");
-  const [gradeLevel, setGradeLevel] = useState("");
-  const [room, setRoom] = useState("");
-  const [capacity, setCapacity] = useState("");
-  const [teacherId, setTeacherId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const teacherName = (userId?: string) => (teachers ?? []).find((t: any) => t.userId === userId)?.name ?? "\u2014";
-
-  const handleAdd = async () => {
-    const parsedCapacity = Number(capacity);
-    if (!name.trim() || !gradeLevel.trim() || !capacity.trim() || Number.isNaN(parsedCapacity)) { setError("Enter a class name, grade level and capacity."); return; }
-    setSubmitting(true); setError(null);
-    try {
-      await apiPost("/api/classes", { name: name.trim(), gradeLevel: gradeLevel.trim(), teacherId: teacherId ?? undefined, room: room.trim() || undefined, capacity: parsedCapacity });
-      toast.success("Class added"); setName(""); setGradeLevel(""); setRoom(""); setCapacity(""); setTeacherId(null); setShowForm(false); refetchClasses();
-    } catch (err) { const msg = err instanceof Error ? err.message : "Couldn\u2019t add that class."; setError(msg); toast.error(msg); } finally { setSubmitting(false); }
-  };
-  const handleDelete = async (id: string) => { try { await apiDelete("/api/classes", { id }); toast.success("Class removed"); refetchClasses(); } catch (err) { toast.error(err instanceof Error ? err.message : "Failed to delete class"); } };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-8">
-        <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Classes</h1><p className="text-slate-500 font-medium">Manage class groups, teachers and capacity.</p></div>
-        <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={() => setShowForm((v) => !v)}><Plus className="w-4 h-4" /> Add Class</Button>
-      </div>
-      {showForm && (
-        <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 mb-6">
-          <CardContent className="p-6">
-            <h3 className="text-base font-bold text-slate-800 mb-4">Add New Class</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Class Name</label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. SS1 Science" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Grade Level</label><Input value={gradeLevel} onChange={(e) => setGradeLevel(e.target.value)} placeholder="e.g. Year 10 / SS1" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Class Teacher (optional)</label>
-                <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={teacherId ?? ""} onChange={(e) => setTeacherId(e.target.value)}>
-                  <option value="">No class teacher</option>
-                  {(teachers ?? []).map((t: any) => <option key={t.id} value={t.userId}>{t.name}</option>)}
-                </select>
-              </div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Room (optional)</label><Input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="e.g. Room 12" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Capacity</label><Input type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="e.g. 40" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-            </div>
-            {error && <p className="text-sm text-red-600 font-medium mt-3">{error}</p>}
-            <Button onClick={handleAdd} disabled={submitting} className="mt-4 bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md">
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Add Class
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-      {classesLoading && <div className="animate-pulse text-slate-500 font-medium">Loading classes\u2026</div>}
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/50">
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pl-6">Class</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Grade Level</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Teacher</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Room</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Students</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6 text-right">Actions</th>
-            </tr></thead>
-            <tbody>
-              {(classes ?? []).map((cls: any) => (
-                <tr key={cls.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                  <td className="p-4 pl-6"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100"><School className="w-4 h-4" /></div><span className="text-sm font-semibold text-slate-800">{cls.name}</span></div></td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{cls.gradeLevel || "\u2014"}</td>
-                  <td className="p-4 text-sm font-medium text-slate-700">{teacherName(cls.teacherId)}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{cls.room || "\u2014"}</td>
-                  <td className="p-4 text-sm font-bold text-slate-700">{(students ?? []).filter((s: any) => s.classId === cls.id).length}</td>
-                  <td className="p-4 pr-6 text-right"><Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={() => handleDelete(cls.id)}><Trash2 className="w-4 h-4" /></Button></td>
-                </tr>
-              ))}
-              {(classes ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No classes yet. Add your first class to get started.</td></tr>}
             </tbody>
           </table>
         </div>

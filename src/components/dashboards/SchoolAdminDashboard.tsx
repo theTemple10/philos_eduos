@@ -19,6 +19,7 @@ import {
   HeartHandshake,
   MessageSquare,
   ListTodo,
+  KeyRound,
 } from "lucide-react";
 import StaffSection from "@/components/school-admin/StaffSection";
 import TeachingSection from "@/components/school-admin/TeachingSection";
@@ -30,6 +31,7 @@ import StudentsSection from "@/components/school-admin/StudentsSection";
 import PromotionSection from "@/components/school-admin/PromotionSection";
 import ParentsSection from "@/components/school-admin/ParentsSection";
 import InvitesSection from "@/components/school-admin/InvitesSection";
+import StudentLoginsSection from "@/components/school-admin/StudentLoginsSection";
 import { type ClassRow, type StudentRow } from "@/components/school-admin/kit";
 import DashboardShell from "./DashboardShell";
 import FeesTabs from "@/components/finance/FeesTabs";
@@ -44,6 +46,7 @@ const SECTIONS = [
   { id: "overview", label: "School Overview", icon: LayoutDashboard },
   { id: "students", label: "Students", icon: GraduationCap },
   { id: "promotion", label: "Promotion", icon: ArrowRightLeft },
+  { id: "logins", label: "Student logins", icon: KeyRound },
   { id: "parents", label: "Parents", icon: HeartHandshake },
   { id: "staff", label: "Staff", icon: Users },
   { id: "teaching", label: "Teaching", icon: BookOpen },
@@ -85,6 +88,7 @@ export default function SchoolAdminDashboard() {
       {activeSection === "overview" && <OverviewSection school={school} />}
       {activeSection === "students" && <StudentsSection onPromote={() => setActiveSection("promotion")} />}
       {activeSection === "promotion" && <PromotionSection />}
+      {activeSection === "logins" && <StudentLoginsSection canIssue />}
       {activeSection === "parents" && <ParentsSection onInvite={() => setActiveSection("invites")} />}
       {activeSection === "staff" && <StaffSection onInvite={() => setActiveSection("invites")} />}
       {activeSection === "teaching" && <TeachingSection onInvite={() => setActiveSection("invites")} />}

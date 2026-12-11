@@ -11,6 +11,7 @@ import { rows, type Db, type Result } from "./common.ts";
 import type { PaystackTransaction } from "../payments/rules.ts";
 import {
   PaystackUnavailableError,
+  cancelInvoice,
   confirmPayment,
   createFeeSchedule,
   createInvoice,
@@ -20,6 +21,7 @@ import {
   listInvoices,
   listPayments,
   paymentByReference,
+  recordPayment,
   startPayment,
   updateFeeSchedule,
   verifyPayment,
@@ -264,4 +266,60 @@ test("verifying: only payments the caller can see; unknown references say so", a
 
   assert.equal(data(await confirmPayment(db, "PE-0-NOTOURS", paystack)), "unknown");
   assert.equal(status(await verifyPayment(db, s.parent, "children", {}, paystack)), 400);
+});
+
+// ---------------------------------------------------------------- recorded by the bursar
+
+test("recorded payments: cash and transfers settle the invoice in parts, never beyond what is owed", async () => {
+  const fee = await schedule("Uniform", 3_000_000);
+  data(await createInvoice(db, s.bursar, { studentId: s.bayo, feeScheduleId: fee.id }));
+  const inv = await invoiceFor(s.bayo, fee.id);
+
+  const first = data(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 1_000_000, method: "bank_transfer", receipt: "GTB-7781" }));
+  assert.equal(first.status, "completed");
+  assert.equal(first.method, "bank_transfer");
+  assert.equal(first.description, "Uniform (bank transfer, GTB-7781)");
+  let now = await invoiceFor(s.bayo, fee.id);
+  assert.deepEqual([now.status, now.paidAmountKobo], ["partial", 1_000_000]);
+
+  assert.equal(status(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 2_000_001, method: "cash" })), 409);
+  data(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 2_000_000, method: "cash" }));
+  now = await invoiceFor(s.bayo, fee.id);
+  assert.deepEqual([now.status, now.paidAmountKobo], ["paid", 3_000_000]);
+  assert.equal(status(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 1, method: "cash" })), 409);
+
+  const recorded = await rows<{ action: string }>(db, sql`select action from audit_log where action = 'payments.recorded' and details->>'invoiceId' = ${inv.id}`);
+  assert.equal(recorded.length, 2);
+});
+
+test("recorded payments: bad input, cancelled invoices and other schools are refused", async () => {
+  const fee = await schedule("Excursion", 500_000);
+  data(await createInvoice(db, s.bursar, { studentId: s.ada, feeScheduleId: fee.id }));
+  const inv = await invoiceFor(s.ada, fee.id);
+
+  assert.equal(status(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 100, method: "barter" })), 400);
+  assert.equal(status(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 0, method: "cash" })), 400);
+  assert.equal(status(await recordPayment(db, s.bursar, { invoiceId: inv.id, method: "cash" })), 400);
+  assert.equal(status(await recordPayment(db, s.betaAdmin, { invoiceId: inv.id, amountKobo: 100, method: "cash" })), 404);
+
+  data(await cancelInvoice(db, s.bursar, { invoiceId: inv.id, reason: "Trip called off" }));
+  assert.equal(status(await recordPayment(db, s.bursar, { invoiceId: inv.id, amountKobo: 100, method: "cash" })), 409);
+});
+
+test("cancelling: only unpaid invoices, audited, and the fee can be invoiced again", async () => {
+  const fee = await schedule("Club dues", 200_000);
+  data(await createInvoice(db, s.bursar, { studentId: s.ada, feeScheduleId: fee.id }));
+  const inv = await invoiceFor(s.ada, fee.id);
+
+  assert.equal(status(await cancelInvoice(db, s.betaAdmin, { invoiceId: inv.id })), 404);
+  const cancelled = data(await cancelInvoice(db, s.bursar, { invoiceId: inv.id, reason: "Wrong student" }));
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(status(await cancelInvoice(db, s.bursar, { invoiceId: inv.id })), 409);
+  const [audited] = await rows<{ reason: string }>(db, sql`select details->>'reason' as reason from audit_log where action = 'invoices.cancelled' and target_id = ${inv.id}`);
+  assert.equal(audited.reason, "Wrong student");
+
+  // A fresh invoice for the same fee is allowed once the old one is cancelled.
+  const again = data(await createInvoice(db, s.bursar, { studentId: s.ada, feeScheduleId: fee.id }));
+  data(await recordPayment(db, s.bursar, { invoiceId: again.id, amountKobo: 50_000, method: "pos" }));
+  assert.equal(status(await cancelInvoice(db, s.bursar, { invoiceId: again.id })), 409);
 });

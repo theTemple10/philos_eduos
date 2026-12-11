@@ -31,6 +31,7 @@ import {
   notFound,
   ok,
   readDate,
+  readOneOf,
   readText,
   readUuid,
   rows,
@@ -548,4 +549,108 @@ export async function verifyPayment(
     const confirmed = await confirmPayment(db, reference, paystack);
     return confirmed.ok ? ok({ outcome: confirmed.data }) : confirmed;
   });
+}
+
+// ---------------------------------------------------------------- recorded by the bursar
+
+/** Ways a payment reaches the school outside Paystack. */
+export const OFFLINE_METHODS = ["cash", "bank_transfer", "pos", "cheque"] as const;
+const METHOD_LABELS: Record<(typeof OFFLINE_METHODS)[number], string> = {
+  cash: "cash",
+  bank_transfer: "bank transfer",
+  pos: "POS",
+  cheque: "cheque",
+};
+
+type LockedInvoice = { id: string; studentId: string; title: string; amountKobo: number; paidAmountKobo: number; status: string };
+
+async function lockInvoice(tx: Db, schoolId: string, id: string): Promise<LockedInvoice | null> {
+  const [row] = await rows<LockedInvoice>(tx, sql`
+    select id, student_id as "studentId", title, amount_kobo as "amountKobo",
+           paid_amount_kobo as "paidAmountKobo", status
+      from invoices where id = ${id} and school_id = ${schoolId} for update`);
+  return row ?? null;
+}
+
+const naira = (kobo: number) => `\u20a6${(kobo / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}`;
+
+/**
+ * Body: { invoiceId, amountKobo, method, receipt? }. Records money the
+ * school received outside Paystack (cash, transfer, POS, cheque) against
+ * an invoice: a completed payment, applied to the invoice at once.
+ * `receipt` is the teller, transfer or receipt number, kept in the
+ * description. Never more than is still owed. Audited.
+ */
+export async function recordPayment(db: Db, actor: Actor, input: unknown): Promise<Result<PaymentView>> {
+  return run(async () => {
+    const body = asBody(input);
+    const invoiceId = readUuid(body, "invoiceId", { required: true })!;
+    const amountKobo = readKobo(body, "amountKobo");
+    if (amountKobo === undefined) throw new Invalid("amountKobo is required.");
+    const method = readOneOf(body, "method", OFFLINE_METHODS);
+    if (!method) throw new Invalid(`method must be one of: ${OFFLINE_METHODS.join(", ")}.`);
+    const receipt = readText(body, "receipt", { nullable: true, max: 100 }) ?? null;
+
+    const outcome = await db.transaction(async (tx): Promise<Result<string>> => {
+      const inv = await lockInvoice(tx, actor.schoolId, invoiceId);
+      if (!inv) return notFound("That invoice");
+      if (inv.status === "cancelled") return fail(409, "That invoice is cancelled.");
+      const owed = inv.amountKobo - inv.paidAmountKobo;
+      if (owed === 0) return fail(409, "That invoice is already paid in full.");
+      if (amountKobo > owed) return fail(409, `That's more than the ${naira(owed)} still owed on this invoice.`);
+
+      const reference = newReference();
+      const description = `${inv.title} (${METHOD_LABELS[method]}${receipt ? `, ${receipt}` : ""})`;
+      const [payment] = await tx
+        .insert(payments)
+        .values({
+          schoolId: actor.schoolId, studentId: inv.studentId, invoiceId, amountKobo, currency: CURRENCY,
+          description, status: "completed", method, reference, initiatedBy: actor.userId,
+        })
+        .returning({ id: payments.id });
+      await tx.execute(sql`update invoices
+        set paid_amount_kobo = paid_amount_kobo + ${amountKobo},
+            status = case when paid_amount_kobo + ${amountKobo} >= amount_kobo then 'paid' else 'partial' end,
+            reference = ${reference}
+        where id = ${invoiceId}`);
+      await audit(tx, actor, actor.schoolId, "payments.recorded", "payment", payment.id, {
+        invoiceId, studentId: inv.studentId, amountKobo, method, receipt,
+      });
+      return ok(payment.id);
+    });
+    if (!outcome.ok) return outcome;
+    const [view] = await rows<PaymentView>(db, sql`${PAYMENT_SELECT} where p.id = ${outcome.data}`);
+    return ok(view);
+  }, MESSAGES);
+}
+
+/**
+ * Body: { invoiceId, reason? }. Cancels an invoice issued in error. Refused
+ * once any money has been paid against it (refunds are outside the app).
+ * A cancelled invoice stays on record; the student can be invoiced for the
+ * same fee again. Audited.
+ */
+export async function cancelInvoice(db: Db, actor: Actor, input: unknown): Promise<Result<InvoiceView>> {
+  return run(async () => {
+    const body = asBody(input);
+    const invoiceId = readUuid(body, "invoiceId", { required: true })!;
+    const reason = readText(body, "reason", { nullable: true, max: 200 }) ?? null;
+
+    const outcome = await db.transaction(async (tx): Promise<Result<null>> => {
+      const inv = await lockInvoice(tx, actor.schoolId, invoiceId);
+      if (!inv) return notFound("That invoice");
+      if (inv.status === "cancelled") return fail(409, "That invoice is already cancelled.");
+      if (inv.paidAmountKobo > 0) {
+        return fail(409, "Money has been paid against this invoice, so it can't be cancelled.");
+      }
+      await tx.execute(sql`update invoices set status = 'cancelled' where id = ${invoiceId}`);
+      await audit(tx, actor, actor.schoolId, "invoices.cancelled", "invoice", invoiceId, {
+        studentId: inv.studentId, title: inv.title, amountKobo: inv.amountKobo, reason,
+      });
+      return ok(null);
+    });
+    if (!outcome.ok) return outcome;
+    const [view] = await rows<InvoiceView>(db, sql`${INVOICE_SELECT} where i.id = ${invoiceId}`);
+    return ok(view);
+  }, MESSAGES);
 }

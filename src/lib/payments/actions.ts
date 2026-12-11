@@ -10,6 +10,8 @@ export const PAYMENT_ACTIONS = {
   updateFeeSchedule: "updateFeeSchedule",
   createInvoice: "createInvoice",
   generateInvoices: "generateInvoices",
+  cancelInvoice: "cancelInvoice",
+  recordPayment: "recordPayment",
   initializePayment: "initializePayment",
   verifyPayment: "verifyPayment",
 } as const;

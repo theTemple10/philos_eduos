@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { apiPost, apiDelete } from "@/lib/api/client";
-import { PAYMENT_ACTIONS } from "@/lib/payments/actions";
 import { useAuth } from "@/hooks/use-auth";
 import { useStudents } from "@/hooks/use-students";
 import { useTeachers } from "@/hooks/use-teachers";
 import { useClasses } from "@/hooks/use-classes";
 import { useAnnouncements } from "@/hooks/use-announcements";
-import { useInvoices, useFeeSchedules } from "@/hooks/use-payments";
+import { useInvoices } from "@/hooks/use-payments";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
 import {
   LayoutDashboard,
   BookOpen,
@@ -43,6 +41,7 @@ import PromotionSection from "@/components/school-admin/PromotionSection";
 import ParentsSection from "@/components/school-admin/ParentsSection";
 import InvitesSection from "@/components/school-admin/InvitesSection";
 import DashboardShell from "./DashboardShell";
+import FeesTabs from "@/components/finance/FeesTabs";
 
 const INVITE_ROLES = ["teacher", "registrar", "bursar", "staff", "school_admin", "parent"];
 
@@ -62,21 +61,6 @@ const SECTIONS = [
   { id: "announcements", label: "Announcements", icon: Megaphone },
   { id: "settings", label: "School Settings", icon: SettingsIcon },
 ] as const;
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function formatDate(iso: string): string {
-  if (!iso) return "--";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
 
 function formatTs(ts: number): string {
   if (!ts) return "--";
@@ -116,21 +100,6 @@ function curriculumLabel(curriculum?: string): string {
   return curriculum ? CURRICULUM_LABELS[curriculum] ?? curriculum : "—";
 }
 
-function invoiceStatusBadgeClass(status: string): string {
-  switch (status) {
-    case "paid":
-      return "bg-green-50 text-green-700 border border-green-100";
-    case "partial":
-      return "bg-yellow-50 text-yellow-700 border border-yellow-100";
-    case "pending":
-      return "bg-orange-50 text-orange-700 border border-orange-100";
-    case "cancelled":
-      return "bg-slate-50 text-slate-500 border border-slate-100";
-    default:
-      return "bg-slate-50 text-slate-500 border border-slate-100";
-  }
-}
-
 function targetBadgeClass(target: string): string {
   switch (target) {
     case "all":
@@ -168,7 +137,7 @@ export default function SchoolAdminDashboard() {
       {activeSection === "sessions" && <SessionsSection />}
       {activeSection === "grading" && <GradingSection />}
       {activeSection === "invites" && <InvitesSection roles={INVITE_ROLES} />}
-      {activeSection === "fees" && <FeesSection />}
+      {activeSection === "fees" && <FeesTabs />}
       {activeSection === "announcements" && <AnnouncementsSection />}
       {activeSection === "settings" && <SettingsSection tenant={tenant} />}
     </DashboardShell>
@@ -228,146 +197,6 @@ function OverviewSection({ tenant }: { tenant: any }) {
   );
 }
 
-function FeesSection() {
-  const { data: feeSchedules, isLoading: feeSchedulesLoading, refetch: refetchFeeSchedules } = useFeeSchedules();
-  const { data: invoices, refetch: refetchInvoices } = useInvoices();
-  const { data: students } = useStudents();
-  const { data: classes } = useClasses();
-  const [showForm, setShowForm] = useState(false);
-  const [title, setTitle] = useState("");
-  const [amountNaira, setAmountNaira] = useState("");
-  const [term, setTerm] = useState("");
-  const [dueDate, setDueDate] = useState(todayIso());
-  const [classId, setClassId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [genClass, setGenClass] = useState<Record<string, string>>({});
-  const [genResult, setGenResult] = useState<{ scheduleId: string; created: number } | null>(null);
-  const studentName = (id: string) => (students ?? []).find((s: any) => s.id === id)?.name ?? "Unknown student";
-
-  const handleCreate = async () => {
-    const parsed = parseFloat(amountNaira);
-    if (!title.trim() || !term.trim() || Number.isNaN(parsed) || parsed <= 0) { setError("Enter a title, term and a positive amount."); return; }
-    setSubmitting(true); setError(null);
-    try {
-      await apiPost("/api/payments", { action: PAYMENT_ACTIONS.createFeeSchedule, title: title.trim(), amountKobo: Math.round(parsed * 100), term: term.trim(), dueDate, classId: classId ?? undefined });
-      toast.success("Fee schedule created"); setTitle(""); setAmountNaira(""); setTerm(""); setDueDate(todayIso()); setClassId(null); setShowForm(false); refetchFeeSchedules();
-    } catch (err) { const msg = err instanceof Error ? err.message : "Couldn't create fee schedule."; setError(msg); toast.error(msg); } finally { setSubmitting(false); }
-  };
-
-  const handleToggleActive = async (schedule: any) => {
-    try { await apiPost("/api/payments", { action: PAYMENT_ACTIONS.updateFeeSchedule, id: schedule.id, active: !schedule.active }); toast.success("Fee schedule updated"); refetchFeeSchedules(); }
-    catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't update that fee schedule."); }
-  };
-
-  const handleGenerate = async (schedule: any) => {
-    const chosen = genClass[schedule.id];
-    try {
-      const res = await apiPost("/api/payments", { action: PAYMENT_ACTIONS.generateInvoices, feeScheduleId: schedule.id, classId: chosen || undefined }) as Record<string, any>;
-      setGenResult({ scheduleId: schedule.id, created: res.created }); refetchInvoices();
-    } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't generate invoices."); }
-  };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-8">
-        <div><h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Fees & Invoices</h1><p className="text-slate-500 font-medium">Create fee schedules, bill classes and track payments.</p></div>
-        <Button className="bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md" onClick={() => setShowForm((v) => !v)}><Plus className="w-4 h-4" /> Create Fee Schedule</Button>
-      </div>
-      {error && <p className="text-sm text-red-600 font-medium mb-4">{error}</p>}
-      {showForm && (
-        <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 mb-6">
-          <CardContent className="p-6">
-            <h3 className="text-base font-bold text-slate-800 mb-4">Create Fee Schedule</h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Title</label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Term 1 Tuition" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Amount (₦)</label><Input type="number" value={amountNaira} onChange={(e) => setAmountNaira(e.target.value)} placeholder="e.g. 150000" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Term</label><Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="e.g. Term 1" className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Due Date</label><Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="border-slate-200/60 bg-slate-50/50 focus-visible:ring-blue-500" /></div>
-              <div><label className="text-sm font-bold text-slate-700 block mb-2">Class (optional)</label>
-                <select className="w-full p-3 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500" value={classId ?? ""} onChange={(e) => setClassId(e.target.value)}>
-                  <option value="">All classes</option>
-                  {(classes ?? []).map((cls: any) => <option key={cls.id} value={cls.id}>{cls.name} - {cls.gradeLevel}</option>)}
-                </select>
-              </div>
-            </div>
-            <Button onClick={handleCreate} disabled={submitting} className="mt-4 bg-slate-900 hover:bg-slate-800 text-white gap-2 font-semibold rounded-xl shadow-md">
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Create Fee Schedule
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-      {feeSchedulesLoading && <div className="animate-pulse text-slate-500 font-medium">Loading fee schedules\u2026</div>}
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100 mb-6">
-        <CardHeader><CardTitle className="text-base font-bold text-slate-800">Fee Schedules</CardTitle></CardHeader>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/50">
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pl-6">Fee</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Amount</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Term</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Due</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Class</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Active</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6">Generate</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6 text-right">Actions</th>
-            </tr></thead>
-            <tbody>
-              {(feeSchedules ?? []).map((schedule: any) => (
-                <tr key={schedule.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                  <td className="p-4 pl-6 text-sm font-semibold text-slate-800">{schedule.title}</td>
-                  <td className="p-4 text-sm font-bold text-slate-700">{naira(schedule.amountKobo)}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{schedule.term}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{formatDate(schedule.dueDate)}</td>
-                  <td className="p-4 text-sm font-medium text-slate-700">{schedule.classId ? (classes ?? []).find((c: any) => c.id === schedule.classId)?.name ?? "\u2014" : "All classes"}</td>
-                  <td className="p-4"><Switch checked={schedule.active} onCheckedChange={() => handleToggleActive(schedule)} /></td>
-                  <td className="p-4 pr-6"><div className="flex items-center gap-2">
-                    <select className="p-2 border border-slate-200 rounded-xl bg-slate-50/50 focus:ring-blue-500 focus:border-blue-500 text-sm font-medium text-slate-700" value={genClass[schedule.id] ?? ""} onChange={(e) => setGenClass((prev) => ({ ...prev, [schedule.id]: e.target.value }))}>
-                      <option value="">All students</option>
-                      {(classes ?? []).map((cls: any) => <option key={cls.id} value={cls.id}>{cls.name}</option>)}
-                    </select>
-                    <Button variant="outline" size="sm" className="border-slate-200 text-slate-600 hover:bg-slate-900 hover:text-white font-semibold rounded-xl" onClick={() => handleGenerate(schedule)}>Generate</Button>
-                  </div></td>
-                  <td className="p-4 pr-6 text-right"><Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full" onClick={async () => { try { await apiDelete("/api/payments", { id: schedule.id }); toast.success("Fee schedule deleted"); refetchFeeSchedules(); } catch (err) { toast.error(err instanceof Error ? err.message : "Failed to delete"); } }}><Trash2 className="w-4 h-4" /></Button></td>
-                </tr>
-              ))}
-              {(feeSchedules ?? []).length === 0 && <tr><td colSpan={8} className="p-6 text-center text-sm text-slate-500 font-medium">No fee schedules yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        {genResult && <p className="p-4 pt-0 text-sm text-green-700 font-medium">Generated {genResult.created} invoice{genResult.created === 1 ? "" : "s"} for "{(feeSchedules ?? []).find((s: any) => s.id === genResult.scheduleId)?.title}".</p>}
-      </Card>
-      <Card className="border-0 shadow-sm bg-white/60 backdrop-blur-sm border-slate-100">
-        <CardHeader><CardTitle className="text-base font-bold text-slate-800">Invoices</CardTitle></CardHeader>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead><tr className="border-b border-slate-100 bg-slate-50/50">
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pl-6">Student</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Fee</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Amount</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Paid</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4">Status</th>
-              <th className="text-[11px] font-bold text-slate-500 uppercase tracking-wider p-4 pr-6">Due</th>
-            </tr></thead>
-            <tbody>
-              {(invoices ?? []).map((invoice: any) => (
-                <tr key={invoice.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                  <td className="p-4 pl-6 text-sm font-semibold text-slate-800">{studentName(invoice.studentId)}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{invoice.title}</td>
-                  <td className="p-4 text-sm font-bold text-slate-700">{naira(invoice.amountKobo)}</td>
-                  <td className="p-4 text-sm text-slate-500 font-medium">{naira(invoice.paidAmountKobo)}</td>
-                  <td className="p-4"><span className={`text-[11px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${invoiceStatusBadgeClass(invoice.status)}`}>{invoice.status}</span></td>
-                  <td className="p-4 pr-6 text-sm text-slate-500 font-medium">{formatDate(invoice.dueDate)}</td>
-                </tr>
-              ))}
-              {(invoices ?? []).length === 0 && <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500 font-medium">No invoices yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </div>
-  );
-}
 
 function AnnouncementsSection() {
   const { data: announcements, isLoading: announcementsLoading, refetch: refetchAnnouncements } = useAnnouncements();

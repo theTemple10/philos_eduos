@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import { db } from "@/lib/db";
+import { checkSignIn } from "@/lib/auth/sign-in";
 import { createClient } from "@/lib/supabase/server";
 
 function safeReturnPath(next: string | null, origin: string): string {
@@ -36,11 +38,17 @@ function isEmailOtpType(value: string | null): value is EmailOtpType {
 }
 
 /**
- * Completes sign-in from an emailed link. Supports both link styles:
- * - `?code=…` (PKCE, Supabase's default template). Must be opened in the
- *   browser that requested the email, because it needs the verifier cookie.
+ * Completes sign-in. Three ways in:
+ * - `?code=…` (PKCE, Supabase's default email template). Must be opened in
+ *   the browser that requested the email, because it needs the verifier cookie.
  * - `?token_hash=…&type=…` (custom template). Works on any device.
+ * - No token, already signed in: the sign-in page sends people here after
+ *   they type the 6-digit code, so both paths get the same account check.
  * Supabase reports failures (e.g. an expired link) as `error_code`.
+ *
+ * Once there is a session, the v2 account is checked (src/lib/auth/sign-in.ts).
+ * Someone with no account or no active school is signed out again and sent
+ * to /auth with a message instead of to a dashboard that would refuse them.
  */
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
@@ -60,22 +68,30 @@ export async function GET(request: Request) {
     const code = searchParams.get("code");
     const tokenHash = searchParams.get("token_hash");
     const type = searchParams.get("type");
+    const supabase = await createClient();
 
-    if (code || (tokenHash && isEmailOtpType(type))) {
-      const supabase = await createClient();
+    if (code || tokenHash) {
+      if (!code && !isEmailOtpType(type)) return authErrorRedirect(requestUrl, "auth_callback_failed");
       const { error } = code
         ? await supabase.auth.exchangeCodeForSession(code)
         : await supabase.auth.verifyOtp({ token_hash: tokenHash!, type: type as EmailOtpType });
-      if (!error) {
-        return NextResponse.redirect(new URL(next, requestUrl.origin));
-      }
-      console.warn("Auth callback verification failed", error.code ?? error.message);
-      if (error.code === "otp_expired") {
-        return authErrorRedirect(requestUrl, "link_expired");
+      if (error) {
+        console.warn("Auth callback verification failed", error.code ?? error.message);
+        return authErrorRedirect(requestUrl, error.code === "otp_expired" ? "link_expired" : "auth_callback_failed");
       }
     }
 
-    return authErrorRedirect(requestUrl, "auth_callback_failed");
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return authErrorRedirect(requestUrl, "auth_callback_failed");
+
+    const check = await checkSignIn(db, user);
+    if (check !== "ok") {
+      await supabase.auth.signOut();
+      return authErrorRedirect(requestUrl, check);
+    }
+    return NextResponse.redirect(new URL(next, requestUrl.origin));
   } catch (err) {
     console.error("GET /api/auth/callback", err);
     return authErrorRedirect(requestUrl, "auth_callback_failed");

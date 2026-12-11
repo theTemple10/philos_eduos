@@ -33,7 +33,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { SCHOOL_ROLES } from "../../auth/permissions";
+import { SCHOOL_ROLES } from "../../auth/permissions.ts";
 
 // ---------------------------------------------------------------------------
 // Value lists
@@ -41,7 +41,7 @@ import { SCHOOL_ROLES } from "../../auth/permissions";
 
 export const PLATFORM_ROLES = ["super_admin"] as const;
 // School roles are defined once, with their permissions.
-export { SCHOOL_ROLES, type SchoolRole } from "../../auth/permissions";
+export { SCHOOL_ROLES, type SchoolRole } from "../../auth/permissions.ts";
 export const CURRICULA = ["waec_neco", "cambridge", "ib", "american"] as const;
 
 const MEMBERSHIP_STATUSES = ["active", "suspended", "left"] as const;

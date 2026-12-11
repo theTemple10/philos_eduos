@@ -12,6 +12,7 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:db": "node --test --test-concurrency=1 \"src/**/*.dbtest.ts\"",
     "lint": "eslint .",
     "format": "prettier --write .",
     "db:generate": "drizzle-kit generate",
